@@ -32,6 +32,28 @@ npm start
 
 Open `http://localhost:8080` in your browser. Open multiple tabs (or share the URL/room code) to test live multiplayer.
 
+## Deploy on Render
+
+This repository includes a ready-to-use [`render.yaml`](render.yaml) Blueprint configured for Node.js 22 in the `singapore` region with WebSockets and `/api/health` checks enabled.
+
+### Option A: Blueprint (Recommended)
+1. Sign in to [Render](https://render.com) and click **New + → Blueprint**.
+2. Connect your GitHub repo (`UnoCrazyy`).
+3. Render automatically reads `render.yaml` — click **Apply** to deploy.
+
+### Option B: Manual Web Service
+1. Click **New + → Web Service** and select `UnoCrazyy`.
+2. Use these settings:
+   - **Runtime**: `Node`
+   - **Region**: `Singapore` (lowest latency for India/APAC)
+   - **Build Command**: `npm install`
+   - **Start Command**: `npm start`
+   - **Health Check Path**: `/api/health`
+   - **Env Var**: `NODE_ENV=production`
+3. Click **Create Web Service**.
+
+> **Free tier note:** Render spins down free web services after 15 minutes with no HTTP or WebSocket traffic (~30–60s wake-up on the next visit). Active matches stay awake automatically while players are sending moves.
+
 ## Keyboard Shortcuts
 
 - `Space` — Draw card on your turn
