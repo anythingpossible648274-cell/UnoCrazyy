@@ -1,0 +1,10 @@
+{
+  "name": "UNO Royale",
+  "short_name": "UNO Royale",
+  "description": "5-player online multiplayer UNO card lounge.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#051412",
+  "theme_color": "#0a342c"
+}

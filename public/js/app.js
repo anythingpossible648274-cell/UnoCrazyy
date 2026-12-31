@@ -60,9 +60,75 @@
     }
 
     bindEvents();
+    setupOrientationGate();
 
     network = new window.UnoNetwork(handleServerMessage, handleConnStatus);
     startTimerLoop();
+  }
+
+  function isMobileDevice() {
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const uaMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent || '');
+    const smallSide = Math.min(window.innerWidth, window.innerHeight) <= 640;
+    return coarse || uaMobile || smallSide;
+  }
+
+  function updateOrientationGate() {
+    const gate = $('rotate-gate');
+    if (!gate) return;
+    const isPortrait = window.innerHeight > window.innerWidth;
+    const shouldLock = isMobileDevice() && isPortrait;
+    gate.classList.toggle('hidden', !shouldLock);
+    document.body.classList.toggle('is-portrait-locked', shouldLock);
+  }
+
+  function setupOrientationGate() {
+    updateOrientationGate();
+
+    const onViewportChange = () => {
+      updateOrientationGate();
+      confetti.resize();
+      if (state.room && state.view === 'game') {
+        renderHand(state.room);
+      }
+    };
+
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('orientationchange', () => {
+      setTimeout(onViewportChange, 120);
+      setTimeout(onViewportChange, 360);
+    });
+    if (screen.orientation && screen.orientation.addEventListener) {
+      screen.orientation.addEventListener('change', onViewportChange);
+    }
+
+    const forceBtn = $('btn-force-landscape');
+    if (forceBtn) {
+      forceBtn.addEventListener('click', async () => {
+        sound.unlock();
+        sound.playClick();
+        const hint = $('rotate-hint');
+        try {
+          const el = document.documentElement;
+          if (!document.fullscreenElement && el.requestFullscreen) {
+            await el.requestFullscreen();
+          } else if (!document.fullscreenElement && el.webkitRequestFullscreen) {
+            el.webkitRequestFullscreen();
+          }
+          if (screen.orientation && screen.orientation.lock) {
+            await screen.orientation.lock('landscape');
+            setTimeout(updateOrientationGate, 180);
+            return;
+          }
+        } catch {
+          // Browser blocked programmatic rotation (common on iOS Safari)
+        }
+        if (hint) {
+          hint.textContent = 'Auto-lock is restricted by your browser — turn on Auto-Rotate and tilt your phone sideways.';
+        }
+        showToast('Turn your phone sideways to play in landscape.');
+      });
+    }
   }
 
   function renderHeroFan() {
@@ -818,12 +884,16 @@
     const playableSet = new Set(you.playableUids || []);
     const isMyTurn = room.phase === 'playing' && room.currentPlayerId === room.youId;
     const n = cards.length;
-    const maxSpread = Math.min(window.innerWidth - 430, 720);
-    const cardW = window.innerWidth <= 600 ? 68 : 96;
-    let overlap = -24;
+    const isCompactLandscape = window.innerHeight <= 520 && window.innerWidth > window.innerHeight;
+    const dockChrome = isCompactLandscape ? 255 : 430;
+    const maxSpread = Math.min(Math.max(220, window.innerWidth - dockChrome), 720);
+    const cardW = isCompactLandscape ? 60 : (window.innerWidth <= 600 ? 68 : 96);
+    let overlap = isCompactLandscape ? -16 : -24;
     if (n > 1) {
       const idealGap = (maxSpread - cardW) / (n - 1);
-      overlap = Math.min(-10, Math.max(-58, idealGap - cardW));
+      const minOverlap = isCompactLandscape ? -38 : -58;
+      const maxOverlap = isCompactLandscape ? -6 : -10;
+      overlap = Math.min(maxOverlap, Math.max(minOverlap, idealGap - cardW));
     }
 
     tray.style.setProperty('--hand-overlap', `${overlap}px`);
@@ -831,8 +901,8 @@
     tray.innerHTML = cards
       .map((c, idx) => {
         const norm = n > 1 ? (idx / (n - 1)) * 2 - 1 : 0; // -1 to 1
-        const rot = n > 1 ? norm * Math.min(13, n * 1.35) : 0;
-        const arcY = Math.abs(norm) * Math.abs(norm) * Math.min(10, n * 1.2);
+        const rot = n > 1 ? norm * Math.min(isCompactLandscape ? 9 : 13, n * (isCompactLandscape ? 1.0 : 1.35)) : 0;
+        const arcY = Math.abs(norm) * Math.abs(norm) * Math.min(isCompactLandscape ? 5 : 10, n * (isCompactLandscape ? 0.7 : 1.2));
         const playable = isMyTurn && playableSet.has(c.uid);
         const unplayable = isMyTurn && !playable;
         const justDrawn = isMyTurn && room.drawnCardUid === c.uid;
