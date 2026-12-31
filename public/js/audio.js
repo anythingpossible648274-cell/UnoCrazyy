@@ -251,6 +251,14 @@ class SoundEngine {
     }
   }
 
+  playReshuffle() {
+    if (!this.canPlay()) return;
+    for (let i = 0; i < 6; i++) {
+      this.playNoise(0.05, 1900 + (i % 2) * 500, 1.3, 0.14, i * 0.065, 'bandpass');
+      this.playTone(280 + i * 24, 0.035, 'triangle', 0.05, i * 0.065, 190);
+    }
+  }
+
   playYourTurn() {
     if (!this.canPlay()) return;
     this.playTone(587.33, 0.12, 'sine', 0.1, 0);

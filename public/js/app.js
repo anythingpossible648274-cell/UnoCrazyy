@@ -43,7 +43,11 @@
     clientServerOffset: 0,
     // Liar mode UI state
     liarSelectedUids: new Set(),
-    liarChosenClaim: '9'
+    liarChosenClaim: '9',
+    // Performance & graphics preferences
+    gfxSetting: localStorage.getItem('uno_royale_gfx') || 'default',
+    fpsSetting: localStorage.getItem('uno_royale_fps') || 'auto',
+    effectiveGfx: 'high'
   };
 
   const $ = (id) => document.getElementById(id);
@@ -58,11 +62,43 @@
 
   let network;
 
+  function resolveEffectiveGraphics(pref) {
+    if (pref === 'low' || pref === 'medium' || pref === 'high') return pref;
+    const cores = navigator.hardwareConcurrency || 4;
+    const mem = navigator.deviceMemory || 4;
+    if (mem <= 2 || cores <= 2) return 'low';
+    if (mem <= 4 || cores <= 4 || isMobileDevice()) return 'medium';
+    return 'high';
+  }
+
+  function applyPerformanceSettings() {
+    state.effectiveGfx = resolveEffectiveGraphics(state.gfxSetting);
+    appShell.dataset.gfx = state.effectiveGfx;
+    appShell.dataset.fps = state.fpsSetting;
+
+    const noteMap = {
+      default: `Auto detected: ${state.effectiveGfx.toUpperCase()} graphics for your device.`,
+      low: 'Minimal GPU effects — best for budget phones and zero lag.',
+      medium: 'Balanced visuals and smooth animations.',
+      high: 'Full lighting, blur, glossy sheen, color waves, and confetti.'
+    };
+    const gfxNote = $('gfx-note');
+    if (gfxNote) gfxNote.textContent = noteMap[state.gfxSetting] || noteMap.default;
+
+    document.querySelectorAll('[data-gfx-opt]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.gfxOpt === state.gfxSetting);
+    });
+    document.querySelectorAll('[data-fps-opt]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.fpsOpt === state.fpsSetting);
+    });
+  }
+
   function init() {
     renderHeroFan();
     renderAvatarPicker();
     buildLiarClaimPicker();
     updateMuteIcons();
+    applyPerformanceSettings();
 
     const savedName = localStorage.getItem('uno_royale_name');
     if (savedName) inputName.value = savedName;
@@ -247,6 +283,43 @@
     $('btn-close-rules').addEventListener('click', closeRules);
     $('modal-rules').addEventListener('click', (e) => {
       if (e.target === $('modal-rules')) closeRules();
+    });
+
+    // Graphics & FPS settings modal
+    const openSettings = () => {
+      sound.playClick();
+      applyPerformanceSettings();
+      $('modal-settings').classList.remove('hidden');
+    };
+    const closeSettings = () => {
+      sound.playClick();
+      $('modal-settings').classList.add('hidden');
+    };
+    $('btn-settings-global').addEventListener('click', openSettings);
+    $('btn-settings-game').addEventListener('click', openSettings);
+    $('btn-close-settings').addEventListener('click', closeSettings);
+    $('modal-settings').addEventListener('click', (e) => {
+      if (e.target === $('modal-settings')) closeSettings();
+    });
+
+    document.querySelectorAll('[data-gfx-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playSelect();
+        state.gfxSetting = btn.dataset.gfxOpt;
+        localStorage.setItem('uno_royale_gfx', state.gfxSetting);
+        applyPerformanceSettings();
+        showToast(`Graphics: ${state.gfxSetting.toUpperCase()}`);
+      });
+    });
+
+    document.querySelectorAll('[data-fps-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playSelect();
+        state.fpsSetting = btn.dataset.fpsOpt;
+        localStorage.setItem('uno_royale_fps', state.fpsSetting);
+        applyPerformanceSettings();
+        showToast(`Frame rate: ${state.fpsSetting === 'auto' ? 'Auto' : state.fpsSetting + ' FPS'}`);
+      });
     });
 
     $('btn-toggle-public').addEventListener('click', () => {
@@ -530,7 +603,7 @@
   function copyInviteLink() {
     if (!state.room) return;
     const url = `${window.location.origin}/?room=${state.room.code}`;
-    copyText(url, 'Invite link copied — share with up to 4 friends!');
+    copyText(url, 'Invite link copied — share with up to 6 friends!');
   }
 
   function copyText(text, successMsg) {
@@ -634,7 +707,7 @@
 
   function renderOpenRooms(rooms) {
     if (!rooms.length) {
-      openRoomsList.innerHTML = `<div class="empty-rooms">No open tables yet — create one to start a 5-player match.</div>`;
+      openRoomsList.innerHTML = `<div class="empty-rooms">No open tables yet — create one to start a 7-player match.</div>`;
       return;
     }
 
@@ -763,6 +836,7 @@
         : `Waiting for host · Mode: ${MODE_LABELS[mode]}`;
 
     const seatsEl = $('lobby-seats');
+    seatsEl.classList.toggle('is-seven', room.maxPlayers >= 7);
     const items = [];
     for (let i = 0; i < room.maxPlayers; i++) {
       const p = room.players[i];
@@ -844,7 +918,9 @@
     if (count === 1) return ['pos-top'];
     if (count === 2) return ['pos-top-left', 'pos-top-right'];
     if (count === 3) return ['pos-left', 'pos-top', 'pos-right'];
-    return ['pos-left-low', 'pos-top-left', 'pos-top-right', 'pos-right-low'];
+    if (count === 4) return ['pos-left-low', 'pos-top-left', 'pos-top-right', 'pos-right-low'];
+    if (count === 5) return ['pos-left-far', 'pos-left-high', 'pos-top', 'pos-right-high', 'pos-right-far'];
+    return ['pos-left-far', 'pos-left-high', 'pos-top-left-wide', 'pos-top-right-wide', 'pos-right-high', 'pos-right-far'];
   }
 
   function renderOpponents(room) {
@@ -859,16 +935,20 @@
 
     oppLayer.innerHTML = opponents
       .map((p, idx) => {
+        const isFinished = Boolean(p.finishedRank && p.finishedRank > 0);
         const isActive =
           room.phase === 'playing' &&
+          !isFinished &&
           (!isLiar || (room.liar && room.liar.subPhase === 'play')) &&
           room.currentPlayerId === p.id;
-        const miniCount = Math.min(p.cardCount, 5);
+        const miniCount = isFinished ? 0 : Math.min(p.cardCount, 5);
         const miniCards = Array.from({ length: miniCount }, () => `<span class="opp-mini-card"></span>`).join('');
-        return `<div class="opponent-seat ${positions[idx]} ${isActive ? 'is-active' : ''} ${!p.connected ? 'is-disconnected' : ''}" data-seat-player="${p.id}" style="--seat-color:${p.accent}">
+        const rankLabel = isFinished ? `#${p.finishedRank}` : '';
+        return `<div class="opponent-seat ${positions[idx]} ${isActive ? 'is-active' : ''} ${isFinished ? 'is-finished' : ''} ${!p.connected ? 'is-disconnected' : ''}" data-seat-player="${p.id}" style="--seat-color:${p.accent}">
           <div class="opp-card">
-            ${!isLiar && p.calledUno && p.cardCount === 1 ? `<span class="opp-uno-badge">UNO!</span>` : ''}
-            ${isLiar && p.votedSkipAll ? `<span class="opp-skip-badge">SKIP ALL</span>` : ''}
+            ${isFinished ? `<span class="opp-rank-badge rank-${p.finishedRank}">${rankLabel} DONE</span>` : ''}
+            ${!isFinished && !isLiar && p.calledUno && p.cardCount === 1 ? `<span class="opp-uno-badge">UNO!</span>` : ''}
+            ${!isFinished && isLiar && p.votedSkipAll ? `<span class="opp-skip-badge">SKIP ALL</span>` : ''}
             <div class="seat-avatar-wrap">
               <svg class="timer-ring" viewBox="0 0 60 60">
                 <circle class="tr-bg" cx="30" cy="30" r="27"/>
@@ -882,12 +962,11 @@
                 ${p.isBot ? `<span class="opp-bot-dot">BOT</span>` : ''}
               </div>
               <div class="opp-cards-row">
-                <div class="opp-mini-fan">${miniCards}</div>
-                <span class="opp-count">${p.cardCount}</span>
+                ${isFinished ? `<span class="opp-count">Spectating</span>` : `<div class="opp-mini-fan">${miniCards}</div><span class="opp-count">${p.cardCount}</span>`}
               </div>
             </div>
           </div>
-          ${!isLiar && p.canCatch ? `<button type="button" class="btn-catch-uno" data-catch="${p.id}">CATCH!</button>` : ''}
+          ${!isLiar && !isFinished && p.canCatch ? `<button type="button" class="btn-catch-uno" data-catch="${p.id}">CATCH!</button>` : ''}
         </div>`;
       })
       .join('');
@@ -1189,6 +1268,16 @@
       return;
     }
 
+    if (room.isSpectating || (you.finishedRank && you.finishedRank > 0)) {
+      const rank = you.finishedRank || 1;
+      const suffix = rank === 1 ? 'st' : (rank === 2 ? 'nd' : 'rd');
+      tray.innerHTML = `<div class="spectate-banner">
+        <span class="spectate-rank-pill">#${rank}</span>
+        <span>You finished ${rank}${suffix}! Spectating live battle...</span>
+      </div>`;
+      return;
+    }
+
     const isLiar = room.mode === 'liar';
     let cards = you.hand.slice();
     if (state.sortedMode) {
@@ -1303,11 +1392,21 @@
     });
   }
 
+  function getFrameIntervalMs() {
+    if (state.fpsSetting === '120') return 0; // Uncapped native 120Hz+ rAF
+    if (state.fpsSetting === '60') return 16;
+    // Auto mode adapts to effective graphics tier
+    if (state.effectiveGfx === 'low') return 100;
+    if (state.effectiveGfx === 'medium') return 33;
+    return 0;
+  }
+
   function startTimerLoop() {
     const circumference = 169.6;
     let lastDraw = 0;
     const tick = (ts) => {
-      if (ts - lastDraw >= 50) {
+      const interval = getFrameIntervalMs();
+      if (interval === 0 || ts - lastDraw >= interval) {
         lastDraw = ts;
         if (state.room && state.room.phase === 'playing' && state.room.turnDeadline) {
           const isFinal = Boolean(state.room.liar && state.room.liar.isFinalCheck);
@@ -1584,6 +1683,27 @@
           spawnEmote(evt.emote, getAnchorPoint(evt.playerId));
           break;
         }
+        case 'reshuffle': {
+          sound.playReshuffle();
+          const deck = $('deck-stack');
+          if (deck) {
+            deck.classList.remove('is-reshuffling');
+            void deck.offsetWidth;
+            deck.classList.add('is-reshuffling');
+          }
+          showToast('Deck reshuffled!');
+          break;
+        }
+        case 'player_finished': {
+          sound.playUnoCall();
+          const suffix = evt.rank === 1 ? 'st' : (evt.rank === 2 ? 'nd' : 'rd');
+          spawnStamp(`#${evt.rank} ${evt.rank === 1 ? 'WINNER!' : 'PLACE!'}`, getAnchorPoint(evt.playerId), 'gold');
+          showToast(`${evt.playerName} finished ${evt.rank}${suffix} — now spectating!`);
+          if (state.effectiveGfx !== 'low') {
+            confetti.burst(state.effectiveGfx === 'medium' ? 35 : 70);
+          }
+          break;
+        }
         case 'player_join': {
           sound.playJoin();
           showToast(`${evt.name} joined the table`);
@@ -1591,8 +1711,12 @@
         }
         case 'win': {
           sound.playVictory();
-          confetti.burst(150);
-          setTimeout(() => confetti.burst(90), 500);
+          if (state.effectiveGfx === 'high') {
+            confetti.burst(150);
+            setTimeout(() => confetti.burst(90), 500);
+          } else if (state.effectiveGfx === 'medium') {
+            confetti.burst(55);
+          }
           break;
         }
         case 'system': {
@@ -1608,24 +1732,27 @@
   function renderResultsModal(room) {
     const summary = room.lastRoundSummary;
     if (!summary) return;
-    $('results-kicker').textContent = `ROUND ${summary.roundNumber} · ${(summary.mode || 'classic').toUpperCase()}`;
+    $('results-kicker').textContent = `ROUND ${summary.roundNumber} · ${(summary.mode || 'classic').toUpperCase()} · ${summary.rankings.length}P`;
     $('results-winner').textContent = `${summary.winnerName} Wins!`;
     $('results-points').textContent = `+${summary.pointsEarned} points awarded`;
 
     $('results-leaderboard').innerHTML = summary.rankings
-      .map(
-        (r, i) => `
+      .map((r, i) => {
+        const displayRank = r.finishedRank > 0 ? r.finishedRank : i + 1;
+        const rankCls = displayRank <= 3 ? `is-r${displayRank}` : '';
+        const statusText = r.finishedRank > 0 ? `${r.wins}W` : `${r.cardsLeft} left`;
+        return `
       <div class="lb-row ${r.playerId === summary.winnerId ? 'is-winner' : ''}">
         <div class="lb-left">
-          <span class="lb-rank">#${i + 1}</span>
+          <span class="lb-rank ${rankCls}">#${displayRank}</span>
           <span class="lb-name">${escapeHtml(r.name)}${r.playerId === room.youId ? ' (You)' : ''}</span>
         </div>
         <div class="lb-stats">
-          <span>${r.wins}W</span>
+          <span>${statusText}</span>
           <span class="lb-score">${r.score} pts</span>
         </div>
-      </div>`
-      )
+      </div>`;
+      })
       .join('');
 
     const host = isHost();

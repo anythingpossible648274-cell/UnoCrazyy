@@ -8,9 +8,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="screen-orientation" content="landscape" />
   <link rel="manifest" href="/manifest.json" />
-  <title>UNO Royale — 5-Player Online Card Lounge</title>
+  <title>UNO Royale — 7-Player Online Card Lounge</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d3b33'/%3E%3Crect x='14' y='8' width='36' height='48' rx='6' fill='%23f8f5ec'/%3E%3Crect x='18' y='12' width='28' height='40' rx='4' fill='%23e0332d'/%3E%3Cellipse cx='32' cy='32' rx='12' ry='17' transform='rotate(-22 32 32)' fill='%23f6b51e'/%3E%3Ctext x='32' y='37' text-anchor='middle' font-family='sans-serif' font-weight='900' font-style='italic' font-size='13' fill='%231b0b0b'%3EUNO%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Play UNO Royale online with up to 5 players in Classic, Flip (Light & Dark Side), and Liar (Bluff) modes." />
+  <meta name="description" content="Play UNO Royale online with up to 7 players in Classic, Flip (Light & Dark Side), and Liar (Bluff) modes." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Outfit:wght@400;500;600;700;800&family=Rubik:ital,wght@0,700;0,800;0,900;1,900&display=swap" rel="stylesheet" />
@@ -24,9 +24,12 @@
       <div class="felt-grain"></div>
     </div>
 
-    <!-- Global Sound & Rules Floating Controls (Home / Lobby) -->
+    <!-- Global Sound, Graphics & Rules Floating Controls (Home / Lobby) -->
     <div class="floating-utils" id="floating-utils">
       <span class="conn-dot" id="conn-dot" title="Connected"></span>
+      <button type="button" class="icon-btn" id="btn-settings-global" aria-label="Graphics and FPS settings" title="Graphics & FPS">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
       <button type="button" class="icon-btn" id="btn-mute-global" aria-label="Toggle sound" title="Toggle Sound"></button>
       <button type="button" class="icon-btn" id="btn-rules-global" aria-label="Rules" title="Rules">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -63,7 +66,7 @@
           <div class="brand-lockup">
             <h1 class="brand-title">UNO <span class="brand-accent">ROYALE</span></h1>
             <div class="brand-rule"></div>
-            <p class="brand-subtitle">Five-seat multiplayer card lounge — Classic, Flip &amp; Liar modes. Create a table, share a code, or add smart bots.</p>
+            <p class="brand-subtitle">Seven-seat multiplayer card lounge — Classic, Flip &amp; Liar modes. Create a table, share a code, or add smart bots.</p>
           </div>
         </section>
 
@@ -104,7 +107,7 @@
               <button type="button" class="link-btn" id="btn-refresh-rooms">Refresh</button>
             </div>
             <div id="open-rooms-list" class="open-rooms-list">
-              <div class="empty-rooms">No open tables yet — create one to start a 5-player match.</div>
+              <div class="empty-rooms">No open tables yet — create one to start a 7-player match.</div>
             </div>
           </div>
         </section>
@@ -129,7 +132,7 @@
             <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-invite">Copy Invite Link</button>
           </div>
 
-          <div class="seat-counter-chip" id="lobby-seat-count">1 / 5</div>
+          <div class="seat-counter-chip" id="lobby-seat-count">1 / 7</div>
         </header>
 
         <section class="lobby-felt-stage">
@@ -201,6 +204,9 @@
         <div class="hud-right">
           <button type="button" class="icon-btn" id="btn-emote-toggle" aria-label="Send reaction" title="Reactions">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-settings-game" aria-label="Graphics and FPS settings" title="Graphics & FPS">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           </button>
           <button type="button" class="icon-btn" id="btn-mute-game" aria-label="Toggle sound" title="Toggle Sound"></button>
           <button type="button" class="icon-btn" id="btn-rules-game" aria-label="Rules" title="Rules">
@@ -386,6 +392,39 @@
         <div class="results-actions">
           <button type="button" class="btn btn-secondary" id="btn-results-lobby">Back to Lounge</button>
           <button type="button" class="btn btn-primary btn-lg" id="btn-results-rematch">Play Next Round</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Graphics & FPS Performance Settings Modal -->
+    <div class="modal-backdrop hidden" id="modal-settings" role="dialog" aria-modal="true" aria-label="Graphics and FPS settings">
+      <div class="settings-modal glass-walnut">
+        <div class="rules-header">
+          <h2>Graphics &amp; FPS</h2>
+          <button type="button" class="icon-btn" id="btn-close-settings" aria-label="Close settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="settings-section">
+          <span class="field-label">Graphics Quality</span>
+          <div class="seg-group" id="gfx-picker" role="radiogroup" aria-label="Graphics quality">
+            <button type="button" class="seg-btn" data-gfx-opt="default">Default</button>
+            <button type="button" class="seg-btn" data-gfx-opt="low">Low</button>
+            <button type="button" class="seg-btn" data-gfx-opt="medium">Medium</button>
+            <button type="button" class="seg-btn" data-gfx-opt="high">High</button>
+          </div>
+          <p class="settings-note" id="gfx-note">Auto-balances visual quality and smoothness for your device.</p>
+        </div>
+
+        <div class="settings-section">
+          <span class="field-label">Frame Rate (FPS)</span>
+          <div class="seg-group seg-3" id="fps-picker" role="radiogroup" aria-label="Frame rate mode">
+            <button type="button" class="seg-btn" data-fps-opt="auto">Auto</button>
+            <button type="button" class="seg-btn" data-fps-opt="60">60 FPS</button>
+            <button type="button" class="seg-btn" data-fps-opt="120">120 FPS</button>
+          </div>
+          <p class="settings-note">120 FPS unlocks uncapped native animations on 120Hz displays (60Hz screens stay capped by hardware).</p>
         </div>
       </div>
     </div>

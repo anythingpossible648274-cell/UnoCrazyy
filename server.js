@@ -4,7 +4,7 @@ const http = require('http');
 const path = require('path');
 const express = require('express');
 const { WebSocketServer, WebSocket } = require('ws');
-const { UnoRoom, randomRoomCode } = require('./game/unoEngine');
+const { UnoRoom, randomRoomCode, MAX_PLAYERS } = require('./game/unoEngine');
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const HOST =
@@ -68,7 +68,7 @@ function broadcastRoomFxOnly(room, fx) {
 function getOpenRoomsList() {
   const list = [];
   for (const room of rooms.values()) {
-    if (room.isPublic && room.phase === 'lobby' && room.players.length < 5) {
+    if (room.isPublic && room.phase === 'lobby' && room.players.length < MAX_PLAYERS) {
       list.push(room.getPublicSummary());
     }
   }

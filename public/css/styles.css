@@ -621,7 +621,7 @@ button, input {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-right: 98px;
+  padding-right: 146px;
 }
 
 .room-code-banner {
@@ -2618,7 +2618,7 @@ button, .uno-card, .deck-anchor {
     flex-wrap: nowrap;
     justify-content: space-between;
     gap: 8px;
-    padding-right: 84px;
+    padding-right: 126px;
   }
 
   .lobby-topbar .btn {
@@ -3709,4 +3709,269 @@ button, .uno-card, .deck-anchor {
   .btn-liar-call { padding: 4px 12px; font-size: 0.7rem; }
   .btn-liar-skip { padding: 4px 10px; font-size: 0.65rem; }
   .btn-liar-skip-all { padding: 4px 10px; font-size: 0.64rem; }
+}
+
+/* =====================================================================
+   7-Player Seating, Top-3 Podium, Spectate Mode, Reshuffle & Graphics/FPS
+   ===================================================================== */
+
+/* --- 7-Seat Lobby Layout --- */
+.lobby-seats.is-seven {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lobby-seats.is-seven .lobby-seat {
+  padding: 14px 6px;
+  min-height: 138px;
+}
+
+.lobby-seats.is-seven .lobby-seat-avatar {
+  width: 46px;
+  height: 46px;
+}
+
+.lobby-seats.is-seven .lobby-seat-name {
+  font-size: 0.82rem;
+}
+
+/* --- 6-Opponent Arc (7-Player Live Table) --- */
+.opponent-seat.pos-left-high { left: 14%; top: 24%; }
+.opponent-seat.pos-right-high { left: 86%; top: 24%; }
+.opponent-seat.pos-left-far { left: 6.5%; top: 56%; }
+.opponent-seat.pos-right-far { left: 93.5%; top: 56%; }
+.opponent-seat.pos-top-left-wide { left: 34%; top: 10%; }
+.opponent-seat.pos-top-right-wide { left: 66%; top: 10%; }
+
+/* --- Podium Finish Rank Badges (#1 / #2 / #3) & Spectating --- */
+.opponent-seat.is-finished .opp-card {
+  opacity: 0.88;
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+.opp-rank-badge {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--font-card);
+  font-weight: 900;
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  z-index: 4;
+}
+
+.opp-rank-badge.rank-1 {
+  background: linear-gradient(135deg, #fde047, #ca8a04);
+  color: #1f1203;
+  border: 1px solid #fef9c3;
+}
+.opp-rank-badge.rank-2 {
+  background: linear-gradient(135deg, #f1f5f9, #94a3b8);
+  color: #0f172a;
+  border: 1px solid #fff;
+}
+.opp-rank-badge.rank-3 {
+  background: linear-gradient(135deg, #fdba74, #c2410c);
+  color: #1f0e02;
+  border: 1px solid #fed7aa;
+}
+
+.spectate-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  background: rgba(8, 28, 24, 0.9);
+  border: 1.5px solid var(--brass-bright);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  color: var(--ivory);
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.spectate-rank-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--font-card);
+  font-weight: 900;
+  font-size: 0.82rem;
+  background: linear-gradient(135deg, #fde047, #ca8a04);
+  color: #1f1203;
+}
+
+.lb-rank.is-r1 { color: #fde047; }
+.lb-rank.is-r2 { color: #e2e8f0; }
+.lb-rank.is-r3 { color: #fdba74; }
+
+/* --- Deck Reshuffle Animation --- */
+.deck-stack.is-reshuffling {
+  animation: deckReshuffle 0.72s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+@keyframes deckReshuffle {
+  0% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(1.1) rotate(-9deg) translateX(-8px); }
+  55% { transform: scale(1.06) rotate(8deg) translateX(8px); }
+  80% { transform: scale(1.03) rotate(-4deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* --- Graphics & FPS Settings Modal --- */
+.settings-modal {
+  width: 100%;
+  max-width: 440px;
+  border-radius: 24px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.seg-group {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 4px;
+  border-radius: 13px;
+  background: rgba(3, 14, 12, 0.75);
+  border: 1px solid rgba(223, 192, 127, 0.2);
+}
+
+.seg-group.seg-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.seg-btn {
+  padding: 9px 6px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+
+.seg-btn:hover { color: var(--ivory); }
+.seg-btn.is-active {
+  background: linear-gradient(180deg, rgba(232, 204, 139, 0.25), rgba(195, 154, 75, 0.16));
+  border-color: var(--brass);
+  color: var(--brass-bright);
+}
+
+.settings-note {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+/* ==================== Graphics Quality Presets ==================== */
+
+/* Low Graphics: Maximum Smoothness / Zero Lag on Budget Devices */
+.app-shell[data-gfx="low"] .ambient-glow,
+.app-shell[data-gfx="low"] .felt-grain,
+.app-shell[data-gfx="low"] .card-sheen,
+.app-shell[data-gfx="low"] .color-wave {
+  display: none !important;
+}
+
+.app-shell[data-gfx="low"] .glass-walnut,
+.app-shell[data-gfx="low"] .creator-badge,
+.app-shell[data-gfx="low"] .modal-backdrop,
+.app-shell[data-gfx="low"] .emote-popover {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.app-shell[data-gfx="low"] .hero-fan,
+.app-shell[data-gfx="low"] .direction-orbit .orbit-svg,
+.app-shell[data-gfx="low"] .deck-anchor.can-draw .deck-stack,
+.app-shell[data-gfx="low"] .btn-uno.is-ready,
+.app-shell[data-gfx="low"] .btn-uno.is-ready .uno-btn-ring,
+.app-shell[data-gfx="low"] .btn-catch-uno,
+.app-shell[data-gfx="low"] .btn-liar-call,
+.app-shell[data-gfx="low"] .pending-draw-banner {
+  animation: none !important;
+}
+
+.app-shell[data-gfx="low"] .uno-card,
+.app-shell[data-gfx="low"] .opp-card,
+.app-shell[data-gfx="low"] .table-rail,
+.app-shell[data-gfx="low"] .lobby-rail {
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.38) !important;
+}
+
+.app-shell[data-gfx="low"].screen-shake {
+  animation: none !important;
+}
+
+/* Medium Graphics: Balanced Clarity & Speed */
+.app-shell[data-gfx="medium"] .felt-grain {
+  display: none;
+}
+
+.app-shell[data-gfx="medium"] .glass-walnut,
+.app-shell[data-gfx="medium"] .modal-backdrop {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* High Graphics: GPU layer promotion for crisp 120Hz fluidity */
+.app-shell[data-gfx="high"] .hand-card-slot,
+.app-shell[data-gfx="high"] .flying-card,
+.app-shell[data-gfx="high"] .reveal-card-inner {
+  will-change: transform;
+}
+
+/* --- Mobile Landscape Adjustments for 7 Players & Settings --- */
+@media (max-height: 520px) and (orientation: landscape) {
+  .lobby-seats.is-seven {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .lobby-seats.is-seven .lobby-seat {
+    min-height: 86px;
+    padding: 7px 3px;
+    gap: 3px;
+  }
+  .lobby-seats.is-seven .lobby-seat-avatar {
+    width: 28px;
+    height: 28px;
+  }
+  .lobby-seats.is-seven .lobby-seat-avatar svg {
+    width: 14px;
+    height: 14px;
+  }
+  .lobby-seats.is-seven .lobby-seat-name { font-size: 0.62rem; }
+  .lobby-seats.is-seven .btn-add-bot-seat { padding: 3px 5px; font-size: 0.56rem; }
+
+  /* Crisp 6-opponent arc on 844x390 landscape */
+  .opponent-seat.pos-left-high { left: 16%; top: 20%; }
+  .opponent-seat.pos-right-high { left: 84%; top: 20%; }
+  .opponent-seat.pos-left-far { left: 7.5%; top: 58%; }
+  .opponent-seat.pos-right-far { left: 92.5%; top: 58%; }
+  .opponent-seat.pos-top-left-wide { left: 32%; top: 8%; }
+  .opponent-seat.pos-top-right-wide { left: 68%; top: 8%; }
+
+  .opp-rank-badge { font-size: 0.52rem; padding: 1px 6px; top: -9px; }
+  .spectate-banner { padding: 7px 14px; font-size: 0.74rem; gap: 7px; }
+  .spectate-rank-pill { font-size: 0.66rem; padding: 2px 7px; }
+
+  .settings-modal { padding: 14px 16px; gap: 10px; max-width: 400px; }
+  .seg-btn { padding: 6px 4px; font-size: 0.74rem; }
+  .settings-note { font-size: 0.68rem; }
 }
