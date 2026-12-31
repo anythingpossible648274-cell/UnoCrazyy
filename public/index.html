@@ -149,14 +149,6 @@
 
         <footer class="lobby-controls glass-walnut">
           <div class="rules-toggles" id="lobby-rules-toggles">
-            <button type="button" class="rule-pill" id="toggle-stacking" aria-pressed="true">
-              <span class="pill-indicator"></span>
-              <span id="label-stacking">Stack +2 / +4</span>
-            </button>
-            <button type="button" class="rule-pill" id="toggle-draw-until" aria-pressed="false">
-              <span class="pill-indicator"></span>
-              <span>Draw Until Playable</span>
-            </button>
             <button type="button" class="rule-pill" id="toggle-timer" title="Cycle turn timer">
               <span class="pill-indicator active"></span>
               <span id="label-timer">25s Turn Timer</span>
@@ -168,6 +160,11 @@
           </div>
 
           <div class="lobby-cta-group">
+            <button type="button" class="custom-rules-btn" id="btn-custom-rules" title="Configure Custom Rules">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+              <span>Custom Rules</span>
+              <span class="cr-count-pill" id="custom-rules-count">1</span>
+            </button>
             <button type="button" class="mode-toggle-btn" id="btn-cycle-mode" data-mode="classic" title="Switch Game Mode (Classic / Flip / Liar)">
               <span class="mode-dot"></span>
               <span id="label-game-mode">Classic</span>
@@ -328,6 +325,10 @@
 
         <!-- Right Controls: Classic/Flip UNO! OR Liar Throw & Claim Picker -->
         <div class="dock-right-controls" id="dock-classic-controls">
+          <div class="multi-play-bar hidden" id="multi-play-bar">
+            <button type="button" class="btn btn-primary btn-sm btn-multi-play" id="btn-multi-play">Play 2</button>
+            <button type="button" class="btn btn-ghost btn-sm btn-multi-cancel" id="btn-multi-cancel" aria-label="Clear selection">×</button>
+          </div>
           <button type="button" class="btn btn-pass hidden" id="btn-pass-turn">Keep &amp; Pass</button>
           <button type="button" class="btn-uno" id="btn-call-uno" aria-label="Call UNO">
             <span class="uno-btn-ring"></span>
@@ -429,6 +430,77 @@
       </div>
     </div>
 
+    <!-- Custom Rules Modal (Lobby) -->
+    <div class="modal-backdrop hidden" id="modal-custom-rules" role="dialog" aria-modal="true" aria-label="Custom Rules">
+      <div class="custom-rules-modal glass-walnut">
+        <div class="rules-header">
+          <div>
+            <h2>Custom Rules</h2>
+            <p class="cr-sub" id="cr-modal-sub">Select one or more house rules for Classic &amp; Flip.</p>
+          </div>
+          <button type="button" class="icon-btn" id="btn-close-custom-rules" aria-label="Close custom rules">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="cr-grid" id="cr-grid">
+          <button type="button" class="cr-card" id="toggle-stacking" aria-pressed="true">
+            <div class="cr-card-top">
+              <span class="cr-title" id="label-stacking">Stacking (+1 / +2 / +4)</span>
+              <span class="cr-switch"><span class="cr-knob"></span></span>
+            </div>
+            <p class="cr-desc">Stack equal or stronger draw cards to pass the penalty forward. Light Side: +1 → +1/+2/+4, +2 → +2/+4, +4 → +4 only. Dark Side: +5 stacks +5.</p>
+            <span class="cr-tag">Classic &amp; Flip</span>
+          </button>
+
+          <button type="button" class="cr-card" id="toggle-draw-until" aria-pressed="false">
+            <div class="cr-card-top">
+              <span class="cr-title">Draw Until Playable</span>
+              <span class="cr-switch"><span class="cr-knob"></span></span>
+            </div>
+            <p class="cr-desc">If you have no valid card, keep drawing from the deck until you pull one you can play.</p>
+            <span class="cr-tag">Classic &amp; Flip</span>
+          </button>
+
+          <button type="button" class="cr-card" id="toggle-seven-swap" aria-pressed="false">
+            <div class="cr-card-top">
+              <span class="cr-title">7 Card Rule (Hand Swap)</span>
+              <span class="cr-switch"><span class="cr-knob"></span></span>
+            </div>
+            <p class="cr-desc">Playing a <strong>7</strong> lets you swap your entire hand with any active player you pick!</p>
+            <span class="cr-tag is-light">Light Side Only</span>
+          </button>
+
+          <button type="button" class="cr-card" id="toggle-multi-play" aria-pressed="false">
+            <div class="cr-card-top">
+              <span class="cr-title">Multiple Card Play</span>
+              <span class="cr-switch"><span class="cr-knob"></span></span>
+            </div>
+            <p class="cr-desc">Bundle and play 2 or more cards with the same number (0–9) together in a single turn.</p>
+            <span class="cr-tag">Classic &amp; Flip</span>
+          </button>
+        </div>
+
+        <div class="cr-footer">
+          <div class="cr-bulk-btns" id="cr-bulk-btns">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-cr-select-all">Enable All</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-cr-clear-all">Clear All</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-cr-done">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7-Card Hand Swap Target Picker Modal -->
+    <div class="modal-backdrop hidden" id="modal-swap-player" role="dialog" aria-modal="true" aria-label="Choose a player to swap hands">
+      <div class="swap-modal glass-walnut">
+        <p class="swap-kicker">7 CARD RULE</p>
+        <h2 class="swap-title">Choose Player to Swap Hands</h2>
+        <div class="swap-players-grid" id="swap-players-grid"></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-swap">Cancel</button>
+      </div>
+    </div>
+
     <!-- Quick Rules Modal -->
     <div class="modal-backdrop hidden" id="modal-rules" role="dialog" aria-modal="true" aria-label="How to play UNO Royale">
       <div class="rules-modal glass-walnut">
@@ -439,9 +511,10 @@
           </button>
         </div>
         <div class="rules-body">
-          <div class="rule-item"><strong>Classic:</strong> Match color, number, or symbol. <em>+2</em> &amp; <em>Wild +4</em> stack when enabled. Shout <em>UNO!</em> at 1–2 cards or opponents can tap <em>CATCH!</em></div>
+          <div class="rule-item"><strong>Classic:</strong> Match color, number, or symbol. With <em>Stacking</em> ON, Light Side follows strict hierarchy: <em>+1</em> → +1/+2/+4, <em>+2</em> → +2/+4 only, <em>+4</em> → +4 only.</div>
           <div class="rule-item"><strong>Flip (Light ⇄ Dark Side):</strong> 112 double-sided cards! Play a <em>FLIP</em> card to flip the draw pile, discard pile, and every hand between the Light Side (<em>+1, Wild +2</em>) and the Dark Side (<em>Pink/Teal/Purple/Orange, +5, Skip Everyone, Wild Draw Color</em>).</div>
-          <div class="rule-item"><strong>Liar (Bluff):</strong> Turns rotate clockwise! Throw 1–4 face-down cards claiming the active number (truth or lie). Any other player can tap <em>LIAR!</em> anytime to reveal the full table pile, or tap <em>SKIP ALL</em> to vote ending the round. Only the active turn player sees <em>SKIP TURN</em> to pass clockwise without ending the round. If everyone taps <em>SKIP ALL</em>, the last thrower starts a fresh claim number!</div>
+          <div class="rule-item"><strong>Custom Rules:</strong> Tap <em>Custom Rules</em> in the lobby to enable <em>Stacking</em>, <em>Draw Until Playable</em>, <em>7 Card Rule</em> (swap hands on Light Side), and <em>Multiple Card Play</em> (same number cards together).</div>
+          <div class="rule-item"><strong>Liar (Bluff):</strong> Turns rotate clockwise! Throw 1–4 face-down cards claiming the active number (truth or lie). Any other player can tap <em>LIAR!</em> anytime to reveal the full table pile, or tap <em>SKIP ALL</em> to vote ending the round. Only the active turn player sees <em>SKIP TURN</em> to pass clockwise without ending the round.</div>
           <div class="rule-item"><strong>Shortcuts:</strong> <code>Space</code> draws (Classic/Flip), <code>U</code> shouts UNO, <code>Esc</code> closes popups.</div>
         </div>
       </div>

@@ -156,14 +156,20 @@ function isValidPlay(card, topCard, currentColor, pendingDraw, pendingDrawType, 
   const topFace = projectCard(topCard, side, mode);
 
   if (pendingDraw > 0 && settings.stacking) {
+    // Dark Side remains unchanged
+    if (side === 'dark' && mode === 'flip') {
+      if (pendingDrawType === 'draw5') {
+        return face.value === 'draw5';
+      }
+      return false;
+    }
+
+    // Light Side strict power hierarchy: +1 < +2 (draw2/wild2) < +4
     if (pendingDrawType === 'draw1') {
       return ['draw1', 'draw2', 'wild2', 'wild4'].includes(face.value);
     }
-    if (pendingDrawType === 'draw2') {
-      return face.value === 'draw2' || face.value === 'wild4' || face.value === 'wild2';
-    }
-    if (pendingDrawType === 'wild2') {
-      return face.value === 'wild2' || face.value === 'draw1';
+    if (pendingDrawType === 'draw2' || pendingDrawType === 'wild2') {
+      return ['draw2', 'wild2', 'wild4'].includes(face.value);
     }
     if (pendingDrawType === 'wild4') {
       return face.value === 'wild4';
@@ -192,6 +198,8 @@ class UnoRoom {
       mode: 'classic', // 'classic' | 'flip' | 'liar'
       stacking: true,
       drawUntilPlayable: false,
+      ruleSevenSwap: false,
+      ruleMultiPlay: false,
       turnTimerSec: 25
     };
 
@@ -573,6 +581,12 @@ class UnoRoom {
     }
     if (typeof nextSettings.drawUntilPlayable === 'boolean') {
       this.settings.drawUntilPlayable = nextSettings.drawUntilPlayable;
+    }
+    if (typeof nextSettings.ruleSevenSwap === 'boolean') {
+      this.settings.ruleSevenSwap = nextSettings.ruleSevenSwap;
+    }
+    if (typeof nextSettings.ruleMultiPlay === 'boolean') {
+      this.settings.ruleMultiPlay = nextSettings.ruleMultiPlay;
     }
     if (typeof nextSettings.isPublic === 'boolean') {
       this.isPublic = nextSettings.isPublic;
@@ -1019,6 +1033,18 @@ class UnoRoom {
       if (face.value === 'skip') score += nextLow ? 38 : 18;
       if (face.value === 'reverse') score += nextLow ? 30 : 14;
       if (face.value === 'flip') score += nextLow ? 35 : (this.side === 'light' ? 26 : 12);
+      if (this.settings.ruleSevenSwap && this.side === 'light' && face.value === '7' && bot.hand.length > 1) {
+        const oppCounts = this.players
+          .filter((p) => !p.finishedRank && p.id !== bot.id)
+          .map((p) => p.hand.length);
+        const minOpp = oppCounts.length ? Math.min(...oppCounts) : bot.hand.length;
+        // Bots love swapping when someone else has fewer cards!
+        score += minOpp + 1 < bot.hand.length ? 52 : -22;
+      }
+      if (this.settings.ruleMultiPlay && /^[0-9]$/.test(face.value)) {
+        const dupes = bot.hand.filter((h) => projectCard(h, this.side, this.settings.mode).value === face.value).length;
+        if (dupes >= 2) score += dupes * 14;
+      }
       if (!isWild(face)) {
         const sameColor = bot.hand.filter((h) => projectCard(h, this.side, this.settings.mode).color === face.color).length;
         score += sameColor * 4;
@@ -1039,25 +1065,215 @@ class UnoRoom {
       ? this.chooseBestColorForHand(bot.hand.filter((h) => h.uid !== chosen.uid))
       : undefined;
 
+    let swapTargetId = null;
+    if (this.settings.ruleSevenSwap && this.side === 'light' && chosenFace.value === '7') {
+      const opps = this.players.filter((p) => !p.finishedRank && p.id !== bot.id);
+      if (opps.length > 0) {
+        opps.sort((a, b) => a.hand.length - b.hand.length);
+        swapTargetId = opps[0].id;
+      }
+    }
+
+    // If Multiple Card Play is ON, bundle all identical-number cards (0-9) together
+    if (this.settings.ruleMultiPlay && this.pendingDraw === 0 && /^[0-9]$/.test(chosenFace.value)) {
+      const sameNum = bot.hand.filter((h) => projectCard(h, this.side, this.settings.mode).value === chosenFace.value);
+      if (sameNum.length >= 2) {
+        const ordered = [chosen, ...sameNum.filter((h) => h.uid !== chosen.uid)];
+        const leftAfter = bot.hand.length - ordered.length;
+        const willCallUno = leftAfter === 1 && Math.random() < 0.84;
+        if (willCallUno && Math.random() < 0.55) this.callUno(bot.id);
+        this.playCards(bot.id, ordered.map((h) => h.uid), chosenColor, swapTargetId);
+        if (willCallUno && bot.hand.length === 1 && !bot.calledUno && this.phase === 'playing') {
+          const t = setTimeout(() => {
+            this.runSafe('botUnoTimer', () => {
+              this.botUnoTimers.delete(bot.id);
+              if (this.phase === 'playing' && bot.hand.length === 1 && !bot.calledUno && !bot.caughtUno) {
+                this.callUno(bot.id);
+              }
+            });
+          }, 650 + Math.floor(Math.random() * 600));
+          this.botUnoTimers.set(bot.id, t);
+        }
+        return;
+      }
+    }
+
     const willCallUno = bot.hand.length === 2 && Math.random() < 0.84;
     if (willCallUno && Math.random() < 0.55) {
       this.callUno(bot.id);
     }
 
-    this.playCard(bot.id, chosen.uid, chosenColor);
+    this.playCard(bot.id, chosen.uid, chosenColor, false, swapTargetId);
 
     if (willCallUno && bot.hand.length === 1 && !bot.calledUno && this.phase === 'playing') {
       const t = setTimeout(() => {
-        this.botUnoTimers.delete(bot.id);
-        if (this.phase === 'playing' && bot.hand.length === 1 && !bot.calledUno && !bot.caughtUno) {
-          this.callUno(bot.id);
-        }
+        this.runSafe('botUnoTimer', () => {
+          this.botUnoTimers.delete(bot.id);
+          if (this.phase === 'playing' && bot.hand.length === 1 && !bot.calledUno && !bot.caughtUno) {
+            this.callUno(bot.id);
+          }
+        });
       }, 650 + Math.floor(Math.random() * 600));
       this.botUnoTimers.set(bot.id, t);
     }
   }
 
-  playCard(playerId, cardUid, chosenColor, fromTimeout = false) {
+  executeSevenSwap(current, swapTargetId, fx) {
+    const candidates = this.players.filter((p) => !p.finishedRank && p.id !== current.id);
+    if (candidates.length === 0) return null;
+
+    let target = swapTargetId ? candidates.find((p) => p.id === swapTargetId) : null;
+    if (!target) {
+      // Safe fallback: active opponent with fewest cards
+      candidates.sort((a, b) => a.hand.length - b.hand.length);
+      target = candidates[0];
+    }
+
+    const fromHand = current.hand;
+    const toHand = target.hand;
+    current.hand = toHand;
+    target.hand = fromHand;
+
+    current.calledUno = false;
+    current.caughtUno = false;
+    target.calledUno = false;
+    target.caughtUno = false;
+
+    fx.push({
+      type: 'hand_swap',
+      fromId: current.id,
+      toId: target.id,
+      fromCount: current.hand.length,
+      toCount: target.hand.length
+    });
+    return target;
+  }
+
+  playCards(playerId, cardUids, chosenColor, swapTargetId = null) {
+    if (!Array.isArray(cardUids) || cardUids.length === 0) {
+      return { error: 'Select at least 1 card to play.' };
+    }
+    const uniqueUids = Array.from(new Set(cardUids));
+    if (uniqueUids.length === 1) {
+      return this.playCard(playerId, uniqueUids[0], chosenColor, false, swapTargetId);
+    }
+
+    if (this.phase !== 'playing' || this.settings.mode === 'liar') {
+      return { error: 'Not available in this mode.' };
+    }
+    if (!this.settings.ruleMultiPlay) {
+      return { error: 'Multiple Card Play is disabled in Custom Rules.' };
+    }
+    if (this.drawnCardUid) {
+      return { error: 'Play the drawn card singly or pass.' };
+    }
+    if (this.pendingDraw > 0) {
+      return { error: 'You can only stack a draw card or draw the penalty.' };
+    }
+
+    const current = this.getCurrentPlayer();
+    if (!current || current.id !== playerId) {
+      return { error: 'Not your turn.' };
+    }
+
+    const cards = [];
+    for (const uid of uniqueUids) {
+      const c = current.hand.find((h) => h.uid === uid);
+      if (!c) return { error: 'Invalid card selected.' };
+      cards.push(c);
+    }
+
+    const faces = cards.map((c) => projectCard(c, this.side, this.settings.mode));
+    const sharedValue = faces[0].value;
+    if (!/^[0-9]$/.test(sharedValue)) {
+      return { error: 'Only same-number cards (0–9) can be played together.' };
+    }
+    if (!faces.every((f) => f.value === sharedValue)) {
+      return { error: 'All selected cards must have the same number.' };
+    }
+
+    const top = this.getTopCard();
+    const matchIdx = cards.findIndex((c) =>
+      isValidPlay(c, top, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings, this.settings.mode, this.side)
+    );
+    if (matchIdx === -1) {
+      return { error: 'At least one selected card must match the table card.' };
+    }
+
+    // Order cards so a valid matching card goes onto discard first, and last selected card sets active color
+    const orderedCards = cards.slice();
+    const orderedFaces = faces.slice();
+    if (matchIdx !== 0) {
+      const [mc] = orderedCards.splice(matchIdx, 1);
+      const [mf] = orderedFaces.splice(matchIdx, 1);
+      orderedCards.unshift(mc);
+      orderedFaces.unshift(mf);
+    }
+
+    if (this.autoPassTimer) {
+      clearTimeout(this.autoPassTimer);
+      this.autoPassTimer = null;
+    }
+
+    const uidSet = new Set(uniqueUids);
+    current.hand = current.hand.filter((c) => !uidSet.has(c.uid));
+    this.discardPile.push(...orderedCards);
+    this.drawnCardUid = null;
+
+    const topFace = orderedFaces[orderedFaces.length - 1];
+    this.currentColor = topFace.color;
+
+    if (current.hand.length > 1) {
+      current.calledUno = false;
+      current.caughtUno = false;
+    } else if (current.hand.length === 1) {
+      current.caughtUno = false;
+    }
+
+    const fx = [
+      {
+        type: 'multi_play',
+        playerId: current.id,
+        cards: orderedFaces.map((f) => ({ ...f })),
+        count: orderedFaces.length,
+        value: sharedValue
+      }
+    ];
+
+    if (current.hand.length === 0) {
+      const roundEnded = this.handlePlayerFinished(current, fx);
+      if (roundEnded) return { ok: true };
+      this.advanceTurnIndex(1);
+      this.touch();
+      this.scheduleTurnSideEffects();
+      this.emitFx(fx);
+      return { ok: true };
+    }
+
+    let actionMsg = `${current.name} played ${orderedFaces.length}× [${sharedValue}] (${topFace.color.toUpperCase()})!`;
+
+    // If 7 Card Rule is ON (Light Side only), playing 7s triggers one hand swap!
+    if (this.settings.ruleSevenSwap && this.side === 'light' && sharedValue === '7') {
+      const target = this.executeSevenSwap(current, swapTargetId, fx);
+      if (target) {
+        actionMsg = `${current.name} played ${orderedFaces.length}× [7] & swapped hands with ${target.name}!`;
+      }
+    }
+
+    if (current.hand.length === 1 && current.calledUno) {
+      fx.push({ type: 'uno_call', playerId: current.id, playerName: current.name });
+      actionMsg += ' — UNO!';
+    }
+
+    this.advanceTurnIndex(1);
+    this.lastActionText = actionMsg;
+    this.touch();
+    this.scheduleTurnSideEffects();
+    this.emitFx(fx);
+    return { ok: true };
+  }
+
+  playCard(playerId, cardUid, chosenColor, fromTimeout = false, swapTargetId = null) {
     if (this.phase !== 'playing' || this.settings.mode === 'liar') {
       return { error: 'Not available in this mode.' };
     }
@@ -1133,7 +1349,12 @@ class UnoRoom {
     let actionMsg = `${current.name} played ${this.describeCard(face, chosenColor)}`;
     const activeCount = this.getActivePlayers().length;
 
-    if (face.value === 'flip' && this.settings.mode === 'flip') {
+    if (this.settings.ruleSevenSwap && this.side === 'light' && face.value === '7') {
+      const target = this.executeSevenSwap(current, swapTargetId, fx);
+      if (target) {
+        actionMsg = `${current.name} played 7 & swapped hands with ${target.name}!`;
+      }
+    } else if (face.value === 'flip' && this.settings.mode === 'flip') {
       this.flipAllCards();
       actionMsg = `${current.name} played FLIP! Everyone flips to the ${this.side.toUpperCase()} side!`;
       fx.push({ type: 'flip_side', side: this.side, byId: current.id });

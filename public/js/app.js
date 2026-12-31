@@ -45,6 +45,9 @@
     // Liar mode UI state
     liarSelectedUids: new Set(),
     liarChosenClaim: '9',
+    // Custom Rules UI state (Multi-card play & 7-card swap)
+    multiSelectedUids: new Set(),
+    pendingSwapAction: null,
     // Performance & graphics preferences
     gfxSetting: localStorage.getItem('uno_royale_gfx') || 'default',
     fpsSetting: localStorage.getItem('uno_royale_fps') || 'auto',
@@ -383,9 +386,25 @@
       network.send({ type: 'update_settings', settings: { mode: next } });
     });
 
+    const openCustomRules = () => {
+      if (!state.room) return;
+      sound.playClick();
+      $('modal-custom-rules').classList.remove('hidden');
+    };
+    const closeCustomRules = () => {
+      sound.playClick();
+      $('modal-custom-rules').classList.add('hidden');
+    };
+    $('btn-custom-rules').addEventListener('click', openCustomRules);
+    $('btn-close-custom-rules').addEventListener('click', closeCustomRules);
+    $('btn-cr-done').addEventListener('click', closeCustomRules);
+    $('modal-custom-rules').addEventListener('click', (e) => {
+      if (e.target === $('modal-custom-rules')) closeCustomRules();
+    });
+
     $('toggle-stacking').addEventListener('click', () => {
       if (!isHost()) return;
-      sound.playClick();
+      sound.playSelect();
       network.send({
         type: 'update_settings',
         settings: { stacking: !state.room.settings.stacking }
@@ -394,10 +413,46 @@
 
     $('toggle-draw-until').addEventListener('click', () => {
       if (!isHost()) return;
-      sound.playClick();
+      sound.playSelect();
       network.send({
         type: 'update_settings',
         settings: { drawUntilPlayable: !state.room.settings.drawUntilPlayable }
+      });
+    });
+
+    $('toggle-seven-swap').addEventListener('click', () => {
+      if (!isHost()) return;
+      sound.playSelect();
+      network.send({
+        type: 'update_settings',
+        settings: { ruleSevenSwap: !state.room.settings.ruleSevenSwap }
+      });
+    });
+
+    $('toggle-multi-play').addEventListener('click', () => {
+      if (!isHost()) return;
+      sound.playSelect();
+      network.send({
+        type: 'update_settings',
+        settings: { ruleMultiPlay: !state.room.settings.ruleMultiPlay }
+      });
+    });
+
+    $('btn-cr-select-all').addEventListener('click', () => {
+      if (!isHost()) return;
+      sound.playSelect();
+      network.send({
+        type: 'update_settings',
+        settings: { stacking: true, drawUntilPlayable: true, ruleSevenSwap: true, ruleMultiPlay: true }
+      });
+    });
+
+    $('btn-cr-clear-all').addEventListener('click', () => {
+      if (!isHost()) return;
+      sound.playClick();
+      network.send({
+        type: 'update_settings',
+        settings: { stacking: false, drawUntilPlayable: false, ruleSevenSwap: false, ruleMultiPlay: false }
       });
     });
 
@@ -514,6 +569,25 @@
       });
     });
 
+    $('btn-multi-play').addEventListener('click', () => {
+      if (!state.room || state.room.mode === 'liar') return;
+      const uids = Array.from(state.multiSelectedUids);
+      if (uids.length === 0) return;
+      submitClassicPlay(uids, undefined);
+    });
+
+    $('btn-multi-cancel').addEventListener('click', () => {
+      sound.playClick();
+      state.multiSelectedUids.clear();
+      if (state.room) renderHand(state.room);
+    });
+
+    $('btn-cancel-swap').addEventListener('click', () => {
+      sound.playClick();
+      state.pendingSwapAction = null;
+      $('modal-swap-player').classList.add('hidden');
+    });
+
     $('btn-cancel-wild').addEventListener('click', () => {
       sound.playClick();
       state.pendingWildCardUid = null;
@@ -536,9 +610,12 @@
       if (e.target.tagName === 'INPUT') return;
       if (e.key === 'Escape') {
         $('modal-rules').classList.add('hidden');
+        $('modal-custom-rules').classList.add('hidden');
+        $('modal-swap-player').classList.add('hidden');
         $('modal-wild').classList.add('hidden');
         $('emote-popover').classList.add('hidden');
         state.pendingWildCardUid = null;
+        state.pendingSwapAction = null;
       }
       if (state.view !== 'game' || !state.room || state.room.phase !== 'playing') return;
       if (state.room.mode !== 'liar') {
@@ -644,9 +721,14 @@
     floatingUtils.classList.toggle('hidden', next === 'game');
     if (next !== 'game') {
       $('modal-wild').classList.add('hidden');
+      $('modal-swap-player').classList.add('hidden');
       $('modal-results').classList.add('hidden');
       $('modal-liar-reveal').classList.add('hidden');
       $('emote-popover').classList.add('hidden');
+      state.pendingSwapAction = null;
+    }
+    if (next !== 'lobby') {
+      $('modal-custom-rules').classList.add('hidden');
     }
   }
 
@@ -790,7 +872,18 @@
     if (room.phase === 'lobby' || (prevPhase !== 'playing' && room.phase === 'playing')) {
       state.discardHistory = [];
       state.liarSelectedUids.clear();
+      state.multiSelectedUids.clear();
+      state.pendingSwapAction = null;
       state.lastRevealKey = null;
+      $('modal-swap-player').classList.add('hidden');
+    }
+
+    if (mode !== 'liar' && (room.side !== prevSide || room.currentPlayerId !== room.youId || room.pendingDraw > 0 || room.drawnCardUid)) {
+      state.multiSelectedUids.clear();
+      if (room.currentPlayerId !== room.youId) {
+        state.pendingSwapAction = null;
+        $('modal-swap-player').classList.add('hidden');
+      }
     }
 
     // Drop any liar selected uids that are no longer in player's hand
@@ -799,6 +892,12 @@
       const handSet = new Set(you && you.hand ? you.hand.map((c) => c.uid) : []);
       for (const uid of Array.from(state.liarSelectedUids)) {
         if (!handSet.has(uid)) state.liarSelectedUids.delete(uid);
+      }
+    } else if (state.multiSelectedUids.size > 0) {
+      const you = room.players.find((p) => p.id === room.youId);
+      const handSet = new Set(you && you.hand ? you.hand.map((c) => c.uid) : []);
+      for (const uid of Array.from(state.multiSelectedUids)) {
+        if (!handSet.has(uid)) state.multiSelectedUids.delete(uid);
       }
     }
 
@@ -908,21 +1007,48 @@
     modeBtn.disabled = !host;
     $('label-game-mode').textContent = MODE_LABELS[mode] || 'Classic';
 
-    // Show/hide classic-specific toggles cleanly
+    // Custom Rules button (left of Mode toggle) & modal toggles
     const isLiar = mode === 'liar';
-    $('toggle-stacking').classList.toggle('hidden', isLiar);
-    $('toggle-draw-until').classList.toggle('hidden', isLiar);
-    $('label-stacking').textContent = mode === 'flip' ? 'Stack +1/+2/+5' : 'Stack +2 / +4';
+    const customBtn = $('btn-custom-rules');
+    customBtn.classList.toggle('hidden', isLiar);
 
-    $('toggle-stacking').setAttribute('aria-pressed', String(room.settings.stacking));
-    $('toggle-draw-until').setAttribute('aria-pressed', String(room.settings.drawUntilPlayable));
+    const activeCustomCount = [
+      Boolean(room.settings.stacking),
+      Boolean(room.settings.drawUntilPlayable),
+      Boolean(room.settings.ruleSevenSwap),
+      Boolean(room.settings.ruleMultiPlay)
+    ].filter(Boolean).length;
+    const countPill = $('custom-rules-count');
+    if (countPill) {
+      countPill.textContent = String(activeCustomCount);
+      countPill.classList.toggle('is-zero', activeCustomCount === 0);
+    }
+
+    $('label-stacking').textContent =
+      mode === 'flip' ? 'Stacking (+1/+2/+4 · Dark +5)' : 'Stacking (+2 / +4)';
+    $('toggle-stacking').setAttribute('aria-pressed', String(Boolean(room.settings.stacking)));
+    $('toggle-draw-until').setAttribute('aria-pressed', String(Boolean(room.settings.drawUntilPlayable)));
+    $('toggle-seven-swap').setAttribute('aria-pressed', String(Boolean(room.settings.ruleSevenSwap)));
+    $('toggle-multi-play').setAttribute('aria-pressed', String(Boolean(room.settings.ruleMultiPlay)));
     $('toggle-lobby-public').setAttribute('aria-pressed', String(room.isPublic));
     $('label-lobby-public').textContent = room.isPublic ? 'Public Table' : 'Private Table';
     $('label-timer').textContent = `${room.settings.turnTimerSec || 25}s Turn Timer`;
 
-    ['toggle-stacking', 'toggle-draw-until', 'toggle-timer', 'toggle-lobby-public'].forEach((id) => {
+    const crSub = $('cr-modal-sub');
+    if (crSub) {
+      crSub.textContent = host
+        ? 'Select one or more house rules for Classic & Flip.'
+        : 'Viewing host custom rules (read-only).';
+    }
+    const crBulk = $('cr-bulk-btns');
+    if (crBulk) crBulk.classList.toggle('hidden', !host);
+
+    ['toggle-stacking', 'toggle-draw-until', 'toggle-seven-swap', 'toggle-multi-play', 'toggle-timer', 'toggle-lobby-public'].forEach((id) => {
       $(id).disabled = !host;
     });
+    if (isLiar) {
+      $('modal-custom-rules').classList.add('hidden');
+    }
 
     const btnFill = $('btn-fill-bots');
     btnFill.classList.toggle('hidden', !host || room.players.length >= room.maxPlayers);
@@ -1330,6 +1456,24 @@
       ? room.phase === 'playing' && room.liar && room.liar.subPhase === 'play' && room.currentPlayerId === room.youId
       : room.phase === 'playing' && room.currentPlayerId === room.youId;
 
+    const multiRuleActive =
+      !isLiar &&
+      isMyTurn &&
+      Boolean(room.settings && room.settings.ruleMultiPlay) &&
+      !room.drawnCardUid &&
+      (room.pendingDraw || 0) === 0;
+
+    // Determine currently selected number value for multi-card play
+    let multiVal = null;
+    if (multiRuleActive && state.multiSelectedUids.size > 0) {
+      const firstSel = you.hand.find((h) => state.multiSelectedUids.has(h.uid));
+      if (firstSel && /^[0-9]$/.test(firstSel.value)) {
+        multiVal = firstSel.value;
+      } else {
+        state.multiSelectedUids.clear();
+      }
+    }
+
     const n = cards.length;
     const isCompactLandscape = window.innerHeight <= 520 && window.innerWidth > window.innerHeight;
     const dockChrome = isCompactLandscape ? 290 : 450;
@@ -1350,11 +1494,18 @@
         const norm = n > 1 ? (idx / (n - 1)) * 2 - 1 : 0;
         const rot = n > 1 ? norm * Math.min(isCompactLandscape ? 9 : 13, n * (isCompactLandscape ? 1.0 : 1.35)) : 0;
         const arcY = Math.abs(norm) * Math.abs(norm) * Math.min(isCompactLandscape ? 5 : 10, n * (isCompactLandscape ? 0.7 : 1.2));
-        const selected = isLiar && state.liarSelectedUids.has(c.uid);
-        const playable = isLiar ? isMyTurn : (isMyTurn && playableSet.has(c.uid));
+        const selected = isLiar
+          ? state.liarSelectedUids.has(c.uid)
+          : (multiRuleActive && state.multiSelectedUids.has(c.uid));
+        const isMultiMatch =
+          multiRuleActive &&
+          multiVal !== null &&
+          c.value === multiVal &&
+          !state.multiSelectedUids.has(c.uid);
+        const playable = isLiar ? isMyTurn : (isMyTurn && (playableSet.has(c.uid) || isMultiMatch));
         const unplayable = !isLiar && isMyTurn && !playable;
         const justDrawn = !isLiar && isMyTurn && room.drawnCardUid === c.uid;
-        return `<div class="hand-card-slot ${selected ? 'is-slot-selected' : ''}" style="--fan-rot:${rot.toFixed(2)}deg;--fan-y:${arcY.toFixed(1)}px;--z:${idx + 1}">
+        return `<div class="hand-card-slot ${selected ? 'is-slot-selected' : ''} ${isMultiMatch ? 'is-multi-match' : ''}" style="--fan-rot:${rot.toFixed(2)}deg;--fan-y:${arcY.toFixed(1)}px;--z:${idx + 1}">
           ${window.UnoCards.renderCardHTML(c, {
             size: 'md',
             interactive: true,
@@ -1366,6 +1517,8 @@
         </div>`;
       })
       .join('');
+
+    updateMultiPlayBar(room, multiVal);
 
     tray.querySelectorAll('.uno-card').forEach((el) => {
       el.addEventListener('pointerenter', () => sound.playHover());
@@ -1396,6 +1549,37 @@
           return;
         }
 
+        // Classic & Flip: Multiple Card Play selection flow (same number 0-9)
+        if (multiRuleActive && /^[0-9]$/.test(card.value)) {
+          if (state.multiSelectedUids.has(uid)) {
+            state.multiSelectedUids.delete(uid);
+            sound.playClick();
+            renderHand(room);
+            return;
+          }
+
+          if (multiVal !== null && card.value === multiVal) {
+            state.multiSelectedUids.add(uid);
+            sound.playSelect();
+            renderHand(room);
+            return;
+          }
+
+          const sameCount = you.hand.filter((h) => h.value === card.value).length;
+          if (playableSet.has(uid) && sameCount >= 2) {
+            state.multiSelectedUids.clear();
+            state.multiSelectedUids.add(uid);
+            sound.playSelect();
+            renderHand(room);
+            return;
+          }
+        }
+
+        // Clear stale multi selection if clicking another card
+        if (state.multiSelectedUids.size > 0) {
+          state.multiSelectedUids.clear();
+        }
+
         // Classic & Flip single-card play
         if (!isMyTurn || !playableSet.has(uid)) {
           sound.playError();
@@ -1408,6 +1592,7 @@
             ],
             { duration: 220 }
           );
+          if (multiRuleActive) renderHand(room);
           return;
         }
 
@@ -1419,9 +1604,96 @@
           return;
         }
 
-        network.send({ type: 'play_card', cardUid: card.uid });
+        submitClassicPlay([card.uid], undefined);
       });
     });
+  }
+
+  function updateMultiPlayBar(room, multiVal) {
+    const bar = $('multi-play-bar');
+    if (!bar) return;
+    const isLiar = room.mode === 'liar';
+    const count = state.multiSelectedUids.size;
+    const show = !isLiar && room.phase === 'playing' && room.currentPlayerId === room.youId && count > 0;
+    bar.classList.toggle('hidden', !show);
+    if (show) {
+      $('btn-multi-play').textContent = multiVal !== null ? `Play ${count}× [${multiVal}]` : `Play ${count}`;
+    }
+  }
+
+  function submitClassicPlay(cardUids, chosenColor) {
+    const room = state.room;
+    const you = getSelf();
+    if (!room || !you || !you.hand || cardUids.length === 0) return;
+
+    const firstCard = you.hand.find((c) => c.uid === cardUids[0]);
+    const isSevenSwap =
+      firstCard &&
+      firstCard.value === '7' &&
+      room.side === 'light' &&
+      Boolean(room.settings && room.settings.ruleSevenSwap) &&
+      you.hand.length > cardUids.length;
+
+    if (isSevenSwap) {
+      const activeOpps = room.players.filter((p) => !p.finishedRank && p.id !== room.youId);
+      if (activeOpps.length >= 2) {
+        state.pendingSwapAction = { cardUids: cardUids.slice(), chosenColor };
+        openSwapPlayerPicker(activeOpps);
+        return;
+      }
+      const soleTargetId = activeOpps.length === 1 ? activeOpps[0].id : null;
+      state.multiSelectedUids.clear();
+      if (cardUids.length === 1) {
+        network.send({ type: 'play_card', cardUid: cardUids[0], chosenColor, swapTargetId: soleTargetId });
+      } else {
+        network.send({ type: 'play_cards', cardUids, chosenColor, swapTargetId: soleTargetId });
+      }
+      return;
+    }
+
+    state.multiSelectedUids.clear();
+    if (cardUids.length === 1) {
+      network.send({ type: 'play_card', cardUid: cardUids[0], chosenColor });
+    } else {
+      network.send({ type: 'play_cards', cardUids, chosenColor });
+    }
+  }
+
+  function openSwapPlayerPicker(opponents) {
+    const grid = $('swap-players-grid');
+    if (!grid) return;
+    grid.innerHTML = opponents
+      .map(
+        (p) => `
+      <button type="button" class="swap-target-btn ${isVipName(p.name) ? 'is-vip' : ''}" data-swap-id="${p.id}" style="--seat-color:${p.accent}">
+        <span class="swap-target-avatar">${window.UnoCards.renderAvatarSVG(p.avatar)}</span>
+        <span class="swap-target-meta">
+          <span class="swap-target-name">${renderPlayerNameHTML(p.name)}</span>
+          <span class="swap-target-count">${p.cardCount} card${p.cardCount === 1 ? '' : 's'}</span>
+        </span>
+      </button>`
+      )
+      .join('');
+
+    grid.querySelectorAll('[data-swap-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.dataset.swapId;
+        const pending = state.pendingSwapAction;
+        state.pendingSwapAction = null;
+        $('modal-swap-player').classList.add('hidden');
+        state.multiSelectedUids.clear();
+        if (!pending) return;
+        sound.playSelect();
+        if (pending.cardUids.length === 1) {
+          network.send({ type: 'play_card', cardUid: pending.cardUids[0], chosenColor: pending.chosenColor, swapTargetId: targetId });
+        } else {
+          network.send({ type: 'play_cards', cardUids: pending.cardUids, chosenColor: pending.chosenColor, swapTargetId: targetId });
+        }
+      });
+    });
+
+    sound.playSelect();
+    $('modal-swap-player').classList.remove('hidden');
   }
 
   function getFrameIntervalMs() {
@@ -1689,6 +1961,28 @@
         case 'stack': {
           sound.playWild();
           spawnStamp(`STACK +${evt.amount}!`, { x: window.innerWidth / 2, y: window.innerHeight * 0.36 }, 'red');
+          break;
+        }
+        case 'multi_play': {
+          const cardsPlayed = evt.cards || [];
+          const count = evt.count || cardsPlayed.length || 2;
+          sound.playMultiPlay(count);
+          const from = getAnchorPoint(evt.playerId);
+          cardsPlayed.slice(0, 6).forEach((cardObj, i) => {
+            spawnFlyingCard(from, discardPt, cardObj, i * 70);
+          });
+          spawnStamp(`${count}× [${evt.value}]!`, { x: window.innerWidth / 2, y: window.innerHeight * 0.36 }, 'gold');
+          break;
+        }
+        case 'hand_swap': {
+          sound.playHandSwap();
+          const a = getAnchorPoint(evt.fromId);
+          const b = getAnchorPoint(evt.toId);
+          for (let i = 0; i < 3; i++) {
+            spawnFlyingCard(a, b, null, i * 75);
+            spawnFlyingCard(b, a, null, i * 75 + 40);
+          }
+          spawnStamp('HAND SWAP!', { x: window.innerWidth / 2, y: window.innerHeight * 0.4 }, 'gold');
           break;
         }
         case 'uno_call': {

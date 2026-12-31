@@ -424,7 +424,17 @@ wss.on('connection', (ws) => {
       case 'play_card': {
         const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
         if (!room) break;
-        const res = room.playCard(meta.playerId, msg.cardUid, msg.chosenColor);
+        const res = room.playCard(meta.playerId, msg.cardUid, msg.chosenColor, false, msg.swapTargetId);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
+      case 'play_cards': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.playCards(meta.playerId, msg.cardUids, msg.chosenColor, msg.swapTargetId);
         if (res.error) {
           safeSend(ws, { type: 'error', message: res.error });
         }

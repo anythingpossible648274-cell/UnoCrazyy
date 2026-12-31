@@ -259,6 +259,24 @@ class SoundEngine {
     }
   }
 
+  playHandSwap() {
+    if (!this.canPlay()) return;
+    this.playNoise(0.28, 1700, 1.8, 0.14, 0, 'bandpass');
+    this.playTone(392, 0.2, 'triangle', 0.13, 0, 784);
+    this.playTone(784, 0.24, 'sine', 0.12, 0.12, 523.25);
+    this.playTone(1046.5, 0.22, 'sine', 0.08, 0.2);
+  }
+
+  playMultiPlay(count = 2) {
+    if (!this.canPlay()) return;
+    const n = Math.min(Math.max(count, 2), 6);
+    for (let i = 0; i < n; i++) {
+      this.playNoise(0.07, 1500 + i * 220, 1.1, 0.15, i * 0.065, 'bandpass');
+      this.playTone(240 + i * 48, 0.08, 'triangle', 0.12, i * 0.065, 120);
+    }
+    this.playTone(587.33, 0.22, 'sine', 0.09, n * 0.065);
+  }
+
   playYourTurn() {
     if (!this.canPlay()) return;
     this.playTone(587.33, 0.12, 'sine', 0.1, 0);
