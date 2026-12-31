@@ -514,14 +514,14 @@ class UnoRoom {
     this.players.splice(idx, 1);
     this.reindexSeats();
 
-    if (this.players.length === 0) {
+    const humanPlayers = this.players.filter((p) => !p.isBot);
+    if (this.players.length === 0 || humanPlayers.length === 0) {
       this.clearAllTimers();
       return { removed, empty: true };
     }
 
     if (this.hostId === playerId) {
-      const nextHuman = this.players.find((p) => !p.isBot) || this.players[0];
-      this.hostId = nextHuman.id;
+      this.hostId = humanPlayers[0].id;
     }
 
     if (this.phase === 'playing') {

@@ -68,7 +68,8 @@ function broadcastRoomFxOnly(room, fx) {
 function getOpenRoomsList() {
   const list = [];
   for (const room of rooms.values()) {
-    if (room.isPublic && room.phase === 'lobby' && room.players.length < MAX_PLAYERS) {
+    const hasHuman = room.players.some((p) => !p.isBot);
+    if (hasHuman && room.isPublic && room.phase === 'lobby' && room.players.length < MAX_PLAYERS) {
       list.push(room.getPublicSummary());
     }
   }
@@ -122,7 +123,9 @@ function detachSocketFromRoom(ws, removeFromGame = false) {
     if (removeFromGame) {
       const res = room.removePlayer(meta.playerId);
       if (res.empty) {
+        room.clearAllTimers();
         rooms.delete(code);
+        roomSockets.delete(code);
       } else {
         broadcastRoomState(room, [
           { type: 'system', text: `${res.removed.name} left the room.` }
