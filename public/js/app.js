@@ -15,6 +15,8 @@
   const MODE_ORDER = ['classic', 'flip', 'liar'];
   const MODE_LABELS = { classic: 'Classic', flip: 'Flip', liar: 'Liar' };
   const MODE_TITLES = { classic: 'CLASSIC TABLE', flip: 'UNO FLIP LOUNGE', liar: 'LIAR BLUFF TABLE' };
+  const TEAM_FORMAT_ORDER = ['single', '2v2', '3v3'];
+  const TEAM_FORMAT_LABELS = { single: 'Single', '2v2': '2v2', '3v3': '3v3' };
   const COLOR_ORDER = {
     red: 0, yellow: 1, green: 2, blue: 3,
     pink: 0, teal: 1, purple: 2, orange: 3,
@@ -378,6 +380,14 @@
     $('btn-hud-copy-code').addEventListener('click', copyRoomCode);
     $('btn-copy-invite').addEventListener('click', copyInviteLink);
 
+    $('btn-cycle-team-format').addEventListener('click', () => {
+      if (!isHost() || !state.room) return;
+      sound.playSelect();
+      const cur = state.room.settings.teamFormat || 'single';
+      const next = TEAM_FORMAT_ORDER[(TEAM_FORMAT_ORDER.indexOf(cur) + 1) % TEAM_FORMAT_ORDER.length];
+      network.send({ type: 'update_settings', settings: { teamFormat: next } });
+    });
+
     $('btn-cycle-mode').addEventListener('click', () => {
       if (!isHost() || !state.room) return;
       sound.playSelect();
@@ -479,7 +489,8 @@
     $('btn-fill-bots').addEventListener('click', () => {
       if (!isHost() || !state.room) return;
       sound.playClick();
-      const needed = state.room.maxPlayers - state.room.players.length;
+      const targetCap = state.room.requiredPlayers || state.room.maxPlayers;
+      const needed = Math.max(0, targetCap - state.room.players.length);
       for (let i = 0; i < needed; i++) {
         network.send({ type: 'add_bot' });
       }
@@ -588,6 +599,24 @@
       $('modal-swap-player').classList.add('hidden');
     });
 
+    const closeAlert = () => {
+      sound.playClick();
+      $('modal-alert').classList.add('hidden');
+    };
+    $('btn-close-alert').addEventListener('click', closeAlert);
+    $('modal-alert').addEventListener('click', (e) => {
+      if (e.target === $('modal-alert')) closeAlert();
+    });
+
+    const closePeek = () => {
+      sound.playClick();
+      $('modal-teammate-peek').classList.add('hidden');
+    };
+    $('btn-close-peek').addEventListener('click', closePeek);
+    $('modal-teammate-peek').addEventListener('click', (e) => {
+      if (e.target === $('modal-teammate-peek')) closePeek();
+    });
+
     $('btn-cancel-wild').addEventListener('click', () => {
       sound.playClick();
       state.pendingWildCardUid = null;
@@ -612,6 +641,8 @@
         $('modal-rules').classList.add('hidden');
         $('modal-custom-rules').classList.add('hidden');
         $('modal-swap-player').classList.add('hidden');
+        $('modal-alert').classList.add('hidden');
+        $('modal-teammate-peek').classList.add('hidden');
         $('modal-wild').classList.add('hidden');
         $('emote-popover').classList.add('hidden');
         state.pendingWildCardUid = null;
@@ -800,7 +831,13 @@
 
       case 'error':
         sound.playError();
-        showToast(msg.message || 'Action unavailable.', true);
+        if (msg.modal) {
+          $('alert-title').textContent = msg.title || 'Cannot Start Match';
+          $('alert-message').textContent = msg.message || 'Please check room requirements.';
+          $('modal-alert').classList.remove('hidden');
+        } else {
+          showToast(msg.message || 'Action unavailable.', true);
+        }
         break;
 
       default:
@@ -810,7 +847,7 @@
 
   function renderOpenRooms(rooms) {
     if (!rooms.length) {
-      openRoomsList.innerHTML = `<div class="empty-rooms">No open tables yet — create one to start a 7-player match.</div>`;
+      openRoomsList.innerHTML = `<div class="empty-rooms">No open tables yet — create one to start a match.</div>`;
       return;
     }
 
@@ -818,6 +855,7 @@
       .map((r) => {
         const pips = Array.from({ length: r.maxPlayers }, (_, i) => `<span class="seat-pip ${i < r.playerCount ? 'filled' : ''}"></span>`).join('');
         const modeTag = MODE_LABELS[r.mode] || 'Classic';
+        const fmtTag = r.teamFormat && r.teamFormat !== 'single' ? ` · ${r.teamFormat.toUpperCase()}` : '';
         const vip = isVipName(r.hostName);
         return `<div class="room-row ${vip ? 'is-vip' : ''}">
           <div class="room-row-info">
@@ -825,7 +863,7 @@
             <span class="room-row-meta">
               <span class="seat-pips">${pips}</span>
               <span>${r.playerCount}/${r.maxPlayers}</span>
-              <span>${modeTag}</span>
+              <span>${modeTag}${fmtTag}</span>
             </span>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" data-join-code="${r.code}">Join</button>
@@ -943,33 +981,52 @@
   }
 
   function renderLobby(room) {
+    const teamFormat = room.teamFormat || (room.settings && room.settings.teamFormat) || 'single';
+    const isTeam = teamFormat === '2v2' || teamFormat === '3v3';
+    const reqCap = room.requiredPlayers || room.maxPlayers;
+    const perTeam = isTeam ? reqCap / 2 : 0;
+    const tc = room.teamCounts || { A: 0, B: 0, none: 0 };
+
     $('lobby-room-code').textContent = room.code;
-    $('lobby-seat-count').textContent = `${room.players.length} / ${room.maxPlayers}`;
+    $('lobby-seat-count').textContent = isTeam
+      ? `${room.players.length} / ${reqCap}`
+      : `${room.players.length} / ${room.maxPlayers}`;
     const host = isHost();
     const mode = room.settings.mode || 'classic';
 
-    $('lobby-mode-title').textContent = MODE_TITLES[mode] || 'CLASSIC TABLE';
-    $('lobby-status-text').textContent =
-      room.players.length < 2
-        ? 'Invite friends or add AI bots (at least 2 seats to start)'
-        : host
-        ? `${room.players.length} seated — Mode: ${MODE_LABELS[mode]}`
-        : `Waiting for host · Mode: ${MODE_LABELS[mode]}`;
+    $('lobby-mode-title').textContent = isTeam
+      ? `${teamFormat.toUpperCase()} · ${MODE_TITLES[mode] || 'TABLE'}`
+      : (MODE_TITLES[mode] || 'CLASSIC TABLE');
+    $('lobby-status-text').textContent = isTeam
+      ? `Team A (${tc.A}/${perTeam}) vs Team B (${tc.B}/${perTeam}) — ${teamFormat === '3v3' ? '2 finishers win!' : '1 finisher wins!'} Tap team badge to swap.`
+      : room.players.length < 2
+      ? 'Invite friends or add AI bots (at least 2 seats to start)'
+      : host
+      ? `${room.players.length} seated — Mode: ${MODE_LABELS[mode]}`
+      : `Waiting for host · Mode: ${MODE_LABELS[mode]}`;
 
     const seatsEl = $('lobby-seats');
-    seatsEl.classList.toggle('is-seven', room.maxPlayers >= 7);
+    const displaySeats = isTeam ? Math.max(reqCap, room.players.length) : room.maxPlayers;
+    seatsEl.classList.toggle('is-seven', displaySeats >= 7);
     const items = [];
-    for (let i = 0; i < room.maxPlayers; i++) {
+    for (let i = 0; i < displaySeats; i++) {
       const p = room.players[i];
       if (p) {
         const isYou = p.id === room.youId;
         const pIsHost = p.id === room.hostId;
         const canRemove = host && !isYou;
+        const canSwapTeam = isTeam && (isYou || host);
         const vip = isVipName(p.name);
-        items.push(`<div class="lobby-seat ${isYou ? 'is-you' : ''} ${vip ? 'is-vip' : ''}" style="--seat-color:${p.accent}">
+        const teamCls = isTeam && p.team ? `is-team-${p.team.toLowerCase()}` : '';
+        items.push(`<div class="lobby-seat ${isYou ? 'is-you' : ''} ${vip ? 'is-vip' : ''} ${teamCls}" style="--seat-color:${p.accent}">
           ${canRemove ? `<button type="button" class="lobby-seat-kick" data-kick="${p.id}" title="Remove player" aria-label="Remove ${escapeHtml(p.name)}">×</button>` : ''}
           <div class="lobby-seat-avatar">${window.UnoCards.renderAvatarSVG(p.avatar)}</div>
           <span class="lobby-seat-name ${vip ? 'is-vip-name' : ''}">${renderPlayerNameHTML(p.name)}${isYou ? `<span class="seat-you-suffix">${vip ? 'You' : ' (You)'}</span>` : ''}</span>
+          ${
+            isTeam
+              ? `<button type="button" class="team-swap-pill ${p.team === 'B' ? 'is-b' : 'is-a'}" data-swap-team="${p.id}" ${canSwapTeam ? '' : 'disabled'} title="${canSwapTeam ? 'Tap to swap team' : ''}">TEAM ${p.team || '?'} ${canSwapTeam ? '⇄' : ''}</button>`
+              : ''
+          }
           ${
             pIsHost
               ? `<span class="lobby-seat-tag">Host</span>`
@@ -1000,6 +1057,21 @@
         network.send({ type: 'kick_player', targetId: btn.dataset.kick });
       });
     });
+
+    seatsEl.querySelectorAll('[data-swap-team]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playSelect();
+        network.send({ type: 'set_team', targetId: btn.dataset.swapTeam, team: 'swap' });
+      });
+    });
+
+    // Team Format button (Single / 2v2 / 3v3)
+    const tfBtn = $('btn-cycle-team-format');
+    if (tfBtn) {
+      tfBtn.dataset.format = teamFormat;
+      tfBtn.disabled = !host;
+      $('label-team-format').textContent = TEAM_FORMAT_LABELS[teamFormat] || 'Single';
+    }
 
     // Mode toggle button
     const modeBtn = $('btn-cycle-mode');
@@ -1051,12 +1123,20 @@
     }
 
     const btnFill = $('btn-fill-bots');
-    btnFill.classList.toggle('hidden', !host || room.players.length >= room.maxPlayers);
+    btnFill.classList.toggle('hidden', !host || room.players.length >= reqCap);
 
     const btnStart = $('btn-start-game');
     if (host) {
-      btnStart.disabled = room.players.length < room.minPlayers;
-      btnStart.textContent = room.players.length < 2 ? 'Need 2+ Players' : 'Start Match';
+      if (isTeam) {
+        // Keep clickable so server returns clear modal popup when count != 4/6 or teams unbalanced!
+        btnStart.disabled = false;
+        const ready =
+          room.players.length === reqCap && tc.none === 0 && tc.A === perTeam && tc.B === perTeam;
+        btnStart.textContent = ready ? 'Start Match' : `Start ${teamFormat}`;
+      } else {
+        btnStart.disabled = room.players.length < room.minPlayers;
+        btnStart.textContent = room.players.length < 2 ? 'Need 2+ Players' : 'Start Match';
+      }
     } else {
       btnStart.disabled = true;
       btnStart.textContent = 'Waiting for Host';
@@ -1072,8 +1152,38 @@
     return ['pos-left-far', 'pos-left-high', 'pos-top-left-wide', 'pos-top-right-wide', 'pos-right-high', 'pos-right-far'];
   }
 
+  function shortCardGlyph(value) {
+    switch (value) {
+      case 'skip': return '⊘';
+      case 'skip_all': return '⊘*';
+      case 'reverse': return '⇄';
+      case 'flip': return '↻';
+      case 'draw1': return '+1';
+      case 'draw2': return '+2';
+      case 'draw5': return '+5';
+      case 'wild': return 'W';
+      case 'wild2': return 'W2';
+      case 'wild4': return 'W4';
+      case 'wild_color': return 'WC';
+      default: return String(value);
+    }
+  }
+
+  function openTeammatePeek(player) {
+    if (!player || !Array.isArray(player.teammateHand)) return;
+    $('peek-kicker').textContent = `TEAM ${player.team || 'A'} · TEAMMATE HAND (${player.teammateHand.length})`;
+    $('peek-title').innerHTML = renderPlayerNameHTML(player.name);
+    const grid = $('peek-cards-grid');
+    grid.innerHTML = player.teammateHand
+      .map((c) => window.UnoCards.renderCardHTML(c, { size: 'sm' }))
+      .join('');
+    sound.playSelect();
+    $('modal-teammate-peek').classList.remove('hidden');
+  }
+
   function renderOpponents(room) {
     const isLiar = room.mode === 'liar';
+    const isTeam = Boolean(room.isTeamMode);
     const youIndex = room.players.findIndex((p) => p.id === room.youId);
     const opponents = [];
     for (let offset = 1; offset < room.players.length; offset++) {
@@ -1090,13 +1200,27 @@
           !isFinished &&
           (!isLiar || (room.liar && room.liar.subPhase === 'play')) &&
           room.currentPlayerId === p.id;
+        const canSeeHand = Boolean(isTeam && p.isTeammate && Array.isArray(p.teammateHand) && !isFinished);
         const miniCount = isFinished ? 0 : Math.min(p.cardCount, 5);
         const miniCards = Array.from({ length: miniCount }, () => `<span class="opp-mini-card"></span>`).join('');
         const rankLabel = isFinished ? `#${p.finishedRank}` : '';
         const vip = isVipName(p.name);
-        return `<div class="opponent-seat ${positions[idx]} ${isActive ? 'is-active' : ''} ${isFinished ? 'is-finished' : ''} ${vip ? 'is-vip-seat' : ''} ${!p.connected ? 'is-disconnected' : ''}" data-seat-player="${p.id}" style="--seat-color:${p.accent}">
-          <div class="opp-card ${vip ? 'is-vip' : ''}">
-            ${isFinished ? `<span class="opp-rank-badge rank-${p.finishedRank}">${rankLabel} DONE</span>` : ''}
+        const teamCls = isTeam && p.team ? `is-team-${p.team.toLowerCase()}` : '';
+
+        let teammateFanHtml = '';
+        if (canSeeHand && p.teammateHand.length > 0) {
+          const shown = p.teammateHand.slice(0, 8);
+          const extra = p.teammateHand.length - shown.length;
+          teammateFanHtml = `<button type="button" class="teammate-hand-strip" data-peek-player="${p.id}" title="Tap to view all of ${escapeHtml(p.name)}'s cards">
+            ${shown.map((c) => `<span class="tm-mini-card tm-c-${c.color}">${shortCardGlyph(c.value)}</span>`).join('')}
+            ${extra > 0 ? `<span class="tm-mini-more">+${extra}</span>` : ''}
+          </button>`;
+        }
+
+        return `<div class="opponent-seat ${positions[idx]} ${isActive ? 'is-active' : ''} ${isFinished ? 'is-finished' : ''} ${vip ? 'is-vip-seat' : ''} ${teamCls} ${p.isTeammate ? 'is-ally' : ''} ${!p.connected ? 'is-disconnected' : ''}" data-seat-player="${p.id}" style="--seat-color:${p.accent}">
+          <div class="opp-card ${vip ? 'is-vip' : ''} ${teamCls}">
+            ${isFinished ? `<span class="opp-rank-badge rank-${p.finishedRank}">${isTeam ? 'DONE' : `${rankLabel} DONE`}</span>` : ''}
+            ${!isFinished && isTeam && p.team ? `<span class="opp-team-badge is-${p.team.toLowerCase()}">${p.isTeammate ? `ALLY · ${p.team}` : `TEAM ${p.team}`}</span>` : ''}
             ${!isFinished && !isLiar && p.calledUno && p.cardCount === 1 ? `<span class="opp-uno-badge">UNO!</span>` : ''}
             ${!isFinished && isLiar && p.votedSkipAll ? `<span class="opp-skip-badge">SKIP ALL</span>` : ''}
             <div class="seat-avatar-wrap">
@@ -1116,6 +1240,7 @@
               </div>
             </div>
           </div>
+          ${teammateFanHtml}
           ${!isLiar && !isFinished && p.canCatch ? `<button type="button" class="btn-catch-uno" data-catch="${p.id}">CATCH!</button>` : ''}
         </div>`;
       })
@@ -1127,18 +1252,40 @@
         network.send({ type: 'catch_uno', targetId: btn.dataset.catch });
       });
     });
+
+    oppLayer.querySelectorAll('[data-peek-player]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = room.players.find((pl) => pl.id === btn.dataset.peekPlayer);
+        if (target) openTeammatePeek(target);
+      });
+    });
   }
 
   function renderGameTable(room, prevTopUid) {
     const mode = room.mode || 'classic';
     const isLiar = mode === 'liar';
     const isFlip = mode === 'flip';
+    const isTeam = Boolean(room.isTeamMode);
+    const fmtPrefix = isTeam ? `${(room.teamFormat || '').toUpperCase()} · ` : '';
 
     $('hud-room-code').textContent = room.code;
     $('hud-round').textContent = room.roundNumber || 1;
     $('hud-mode-label').textContent = isFlip
-      ? `FLIP · ${(room.side || 'light').toUpperCase()}`
-      : mode.toUpperCase();
+      ? `${fmtPrefix}FLIP · ${(room.side || 'light').toUpperCase()}`
+      : `${fmtPrefix}${mode.toUpperCase()}`;
+
+    const tsHud = $('hud-team-scores');
+    if (tsHud) {
+      tsHud.classList.toggle('hidden', !isTeam);
+      if (isTeam) {
+        const ts = room.teamScores || { A: 0, B: 0 };
+        const tf = room.teamFinished || { A: 0, B: 0 };
+        const goal = room.teamWinGoal || 1;
+        $('hud-score-a').textContent = goal > 1 ? `A ${ts.A} (${tf.A}/${goal})` : `A ${ts.A}`;
+        $('hud-score-b').textContent = goal > 1 ? `(${tf.B}/${goal}) ${ts.B} B` : `${ts.B} B`;
+      }
+    }
+
     $('action-ticker').innerHTML = highlightVipInTextHTML(room.lastActionText || 'Game in progress');
 
     // Switch arena & bottom controls by mode
@@ -1210,6 +1357,8 @@
       $('self-name').classList.toggle('is-vip-name', vip);
       $('self-name').innerHTML = renderPlayerNameHTML(you.name);
       $('self-badge').classList.toggle('is-vip', vip);
+      $('self-badge').classList.toggle('is-team-a', Boolean(room.isTeamMode && you.team === 'A'));
+      $('self-badge').classList.toggle('is-team-b', Boolean(room.isTeamMode && you.team === 'B'));
       $('self-badge').classList.toggle('is-active', isMyTurn);
       $('self-turn-hint').textContent = isMyTurn
         ? room.drawnCardUid
@@ -1318,16 +1467,22 @@
       $('self-name').classList.toggle('is-vip-name', vip);
       $('self-name').innerHTML = renderPlayerNameHTML(you.name);
       $('self-badge').classList.toggle('is-vip', vip);
+      $('self-badge').classList.toggle('is-team-a', Boolean(room.isTeamMode && you.team === 'A'));
+      $('self-badge').classList.toggle('is-team-b', Boolean(room.isTeamMode && you.team === 'B'));
       $('self-badge').classList.toggle('is-active', isMyTurn && !liar.isFinalCheck);
       $('self-turn-hint').textContent =
         liar.isFinalCheck
-          ? liar.canCallLiar ? 'Final check: LIAR or Skip All!' : 'Waiting for check...'
+          ? liar.isLastThrowTeammate
+            ? 'Ally final throw! Protect them'
+            : liar.canCallLiar ? 'Final check: LIAR or Skip All!' : 'Waiting for check...'
           : liar.subPhase === 'reveal'
           ? 'Revealing cards...'
           : isMyTurn
           ? liar.mustChooseClaim
             ? 'Pick claim & throw!'
             : `Throw [${liar.activeClaim}] or Skip`
+          : liar.isLastThrowTeammate
+          ? 'Teammate threw last'
           : liar.canCallLiar
           ? 'Can call LIAR anytime'
           : 'Waiting...';
@@ -1669,7 +1824,7 @@
         <span class="swap-target-avatar">${window.UnoCards.renderAvatarSVG(p.avatar)}</span>
         <span class="swap-target-meta">
           <span class="swap-target-name">${renderPlayerNameHTML(p.name)}</span>
-          <span class="swap-target-count">${p.cardCount} card${p.cardCount === 1 ? '' : 's'}</span>
+          <span class="swap-target-count">${p.cardCount} card${p.cardCount === 1 ? '' : 's'}${p.team ? (p.isTeammate ? ` · ALLY (${p.team})` : ` · TEAM ${p.team}`) : ''}</span>
         </span>
       </button>`
       )
@@ -2054,9 +2209,14 @@
         }
         case 'player_finished': {
           sound.playUnoCall();
-          const suffix = evt.rank === 1 ? 'st' : (evt.rank === 2 ? 'nd' : 'rd');
-          spawnStamp(`#${evt.rank} ${evt.rank === 1 ? 'WINNER!' : 'PLACE!'}`, getAnchorPoint(evt.playerId), 'gold');
-          showToast(`${evt.playerName} finished ${evt.rank}${suffix} — now spectating!`);
+          if (evt.team && evt.teamGoal) {
+            spawnStamp(`TEAM ${evt.team} ${evt.teamDoneCount}/${evt.teamGoal}`, getAnchorPoint(evt.playerId), 'gold');
+            showToast(`${evt.playerName} (Team ${evt.team}) finished ${evt.teamDoneCount}/${evt.teamGoal} — 1 more needed to win!`);
+          } else {
+            const suffix = evt.rank === 1 ? 'st' : (evt.rank === 2 ? 'nd' : 'rd');
+            spawnStamp(`#${evt.rank} ${evt.rank === 1 ? 'WINNER!' : 'PLACE!'}`, getAnchorPoint(evt.playerId), 'gold');
+            showToast(`${evt.playerName} finished ${evt.rank}${suffix} — now spectating!`);
+          }
           if (state.effectiveGfx !== 'low') {
             confetti.burst(state.effectiveGfx === 'medium' ? 35 : 70);
           }
@@ -2090,20 +2250,40 @@
   function renderResultsModal(room) {
     const summary = room.lastRoundSummary;
     if (!summary) return;
-    $('results-kicker').textContent = `ROUND ${summary.roundNumber} · ${(summary.mode || 'classic').toUpperCase()} · ${summary.rankings.length}P`;
-    $('results-winner').innerHTML = `${renderPlayerNameHTML(summary.winnerName)} Wins!`;
-    $('results-points').textContent = `+${summary.pointsEarned} points awarded`;
+    const isTeam = Boolean(summary.winningTeam);
+    const fmtLabel = isTeam ? ` · ${(summary.teamFormat || '').toUpperCase()}` : '';
+    $('results-kicker').textContent = `ROUND ${summary.roundNumber} · ${(summary.mode || 'classic').toUpperCase()}${fmtLabel}`;
+    $('results-winner').innerHTML = isTeam
+      ? `TEAM ${summary.winningTeam} WINS!`
+      : `${renderPlayerNameHTML(summary.winnerName)} Wins!`;
+    $('results-points').textContent = isTeam
+      ? `+${summary.pointsEarned} opposing-team pts awarded`
+      : `+${summary.pointsEarned} points awarded`;
+
+    const banner = $('results-team-banner');
+    if (banner) {
+      banner.classList.toggle('hidden', !isTeam);
+      if (isTeam && summary.teamScores) {
+        $('rtb-a').classList.toggle('is-champ', summary.winningTeam === 'A');
+        $('rtb-b').classList.toggle('is-champ', summary.winningTeam === 'B');
+        $('rtb-score-a').textContent = `${summary.teamScores.A || 0} pts`;
+        $('rtb-wins-a').textContent = `${(summary.teamWins && summary.teamWins.A) || 0}W`;
+        $('rtb-score-b').textContent = `${summary.teamScores.B || 0} pts`;
+        $('rtb-wins-b').textContent = `${(summary.teamWins && summary.teamWins.B) || 0}W`;
+      }
+    }
 
     $('results-leaderboard').innerHTML = summary.rankings
       .map((r, i) => {
         const displayRank = r.finishedRank > 0 ? r.finishedRank : i + 1;
         const rankCls = displayRank <= 3 ? `is-r${displayRank}` : '';
-        const statusText = r.finishedRank > 0 ? `${r.wins}W` : `${r.cardsLeft} left`;
+        const statusText = r.finishedRank > 0 ? (isTeam ? 'OUT' : `${r.wins}W`) : `${r.cardsLeft} left`;
         const vip = isVipName(r.name);
+        const isWinRow = isTeam ? r.team === summary.winningTeam : r.playerId === summary.winnerId;
         return `
-      <div class="lb-row ${r.playerId === summary.winnerId ? 'is-winner' : ''} ${vip ? 'is-vip' : ''}">
+      <div class="lb-row ${isWinRow ? 'is-winner' : ''} ${vip ? 'is-vip' : ''}">
         <div class="lb-left">
-          <span class="lb-rank ${rankCls}">#${displayRank}</span>
+          <span class="lb-rank ${rankCls}">${isTeam && r.team ? r.team : `#${displayRank}`}</span>
           <span class="lb-name ${vip ? 'is-vip-name' : ''}">${renderPlayerNameHTML(r.name)}${r.playerId === room.youId ? ' (You)' : ''}</span>
         </div>
         <div class="lb-stats">

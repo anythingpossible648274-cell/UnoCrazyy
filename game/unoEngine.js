@@ -7,6 +7,7 @@ const FLIP_LIGHT_VALUES_TWO = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'ski
 const FLIP_DARK_VALUES_TWO = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip_all', 'reverse', 'draw5', 'flip'];
 const LIAR_NUMBERS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 const GAME_MODES = ['classic', 'flip', 'liar'];
+const TEAM_FORMATS = ['single', '2v2', '3v3'];
 
 const MAX_PLAYERS = 7;
 const MIN_PLAYERS = 2;
@@ -196,12 +197,16 @@ class UnoRoom {
 
     this.settings = {
       mode: 'classic', // 'classic' | 'flip' | 'liar'
+      teamFormat: 'single', // 'single' | '2v2' | '3v3'
       stacking: true,
       drawUntilPlayable: false,
       ruleSevenSwap: false,
       ruleMultiPlay: false,
       turnTimerSec: 25
     };
+
+    this.teamScores = { A: 0, B: 0 };
+    this.teamWins = { A: 0, B: 0 };
 
     this.phase = 'lobby'; // 'lobby' | 'playing' | 'finished'
     this.players = [];
@@ -460,6 +465,9 @@ class UnoRoom {
     const validAvatars = ['spade', 'crown', 'diamond', 'star', 'flame', 'moon', 'bolt', 'heart'];
     const avatar = preferredAvatar && validAvatars.includes(preferredAvatar) ? preferredAvatar : appearance.avatar;
 
+    const counts = this.getTeamCounts();
+    const initialTeam = this.isTeamMode() ? (counts.A <= counts.B ? 'A' : 'B') : null;
+
     const player = {
       id: randomId(isBot ? 'b' : 'p'),
       token: randomId('tok'),
@@ -468,6 +476,7 @@ class UnoRoom {
       accent: appearance.accent,
       isBot,
       connected: true,
+      team: initialTeam,
       hand: [],
       calledUno: false,
       caughtUno: false,
@@ -565,6 +574,128 @@ class UnoRoom {
     return { removed, empty: false };
   }
 
+  isTeamMode() {
+    return this.settings.teamFormat === '2v2' || this.settings.teamFormat === '3v3';
+  }
+
+  getRequiredPlayersForFormat() {
+    if (this.settings.teamFormat === '2v2') return 4;
+    if (this.settings.teamFormat === '3v3') return 6;
+    return null;
+  }
+
+  getTeamSizeLimit() {
+    if (this.settings.teamFormat === '2v2') return 2;
+    if (this.settings.teamFormat === '3v3') return 3;
+    return MAX_PLAYERS;
+  }
+
+  getTeamCounts() {
+    let A = 0;
+    let B = 0;
+    let none = 0;
+    for (const p of this.players) {
+      if (p.team === 'A') A++;
+      else if (p.team === 'B') B++;
+      else none++;
+    }
+    return { A, B, none };
+  }
+
+  autoAssignTeams() {
+    if (!this.isTeamMode()) {
+      for (const p of this.players) p.team = null;
+      return;
+    }
+    this.players.forEach((p, idx) => {
+      p.team = idx % 2 === 0 ? 'A' : 'B';
+    });
+  }
+
+  interleavePlayersByTeam() {
+    if (!this.isTeamMode()) return;
+    const teamA = this.players.filter((p) => p.team === 'A');
+    const teamB = this.players.filter((p) => p.team === 'B');
+    const interleaved = [];
+    const maxLen = Math.max(teamA.length, teamB.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (teamA[i]) interleaved.push(teamA[i]);
+      if (teamB[i]) interleaved.push(teamB[i]);
+    }
+    if (interleaved.length === this.players.length) {
+      this.players = interleaved;
+      this.reindexSeats();
+    }
+  }
+
+  setPlayerTeam(requesterId, targetId, requestedTeam = 'swap') {
+    if (!this.isTeamMode()) {
+      return { error: 'Switch to 2v2 or 3v3 mode to pick teams.' };
+    }
+    if (this.phase !== 'lobby') {
+      return { error: 'Cannot change teams during a match.' };
+    }
+    const target = this.getPlayer(targetId);
+    if (!target) {
+      return { error: 'Player not found.' };
+    }
+    if (requesterId !== targetId && requesterId !== this.hostId) {
+      return { error: 'Only the player or host can change that team.' };
+    }
+    if (requestedTeam === 'A' || requestedTeam === 'B') {
+      target.team = requestedTeam;
+    } else {
+      target.team = target.team === 'A' ? 'B' : 'A';
+    }
+    this.touch();
+    return { ok: true, player: target };
+  }
+
+  validateStartConditions() {
+    const fmt = this.settings.teamFormat;
+    if (fmt === '2v2' || fmt === '3v3') {
+      const req = fmt === '2v2' ? 4 : 6;
+      const perTeam = req / 2;
+      if (this.players.length !== req) {
+        const diff = req - this.players.length;
+        const detail =
+          diff > 0
+            ? `Add ${diff} more player${diff === 1 ? '' : 's'} (or bots) to start.`
+            : `Remove ${Math.abs(diff)} player${Math.abs(diff) === 1 ? '' : 's'} — ${fmt} cannot start with ${this.players.length} players.`;
+        return {
+          errorTitle: fmt === '2v2' ? '2v2 Needs Exactly 4 Players' : '3v3 Needs Exactly 6 Players',
+          error: `${fmt} mode requires exactly ${req} players (currently ${this.players.length}). ${detail}`,
+          errorCode: 'TEAM_PLAYERS'
+        };
+      }
+      const counts = this.getTeamCounts();
+      if (counts.none > 0) {
+        return {
+          errorTitle: 'Teams Not Selected',
+          error: `Every player must pick Team A or Team B before starting ${fmt} (${counts.none} unassigned).`,
+          errorCode: 'TEAM_UNASSIGNED'
+        };
+      }
+      if (counts.A !== perTeam || counts.B !== perTeam) {
+        return {
+          errorTitle: 'Teams Are Unbalanced',
+          error: `${fmt} needs ${perTeam} players on each team (currently Team A: ${counts.A}, Team B: ${counts.B}). Swap teams in the lobby to balance!`,
+          errorCode: 'TEAM_BALANCE'
+        };
+      }
+      return { ok: true };
+    }
+
+    if (this.players.length < MIN_PLAYERS) {
+      return {
+        errorTitle: 'Not Enough Players',
+        error: 'Need at least 2 players (or add AI bots) to start.',
+        errorCode: 'MIN_PLAYERS'
+      };
+    }
+    return { ok: true };
+  }
+
   updateSettings(requesterId, nextSettings = {}) {
     if (requesterId !== this.hostId) {
       return { error: 'Only the host can change room settings.' };
@@ -575,6 +706,15 @@ class UnoRoom {
 
     if (typeof nextSettings.mode === 'string' && GAME_MODES.includes(nextSettings.mode)) {
       this.settings.mode = nextSettings.mode;
+    }
+    if (typeof nextSettings.teamFormat === 'string' && TEAM_FORMATS.includes(nextSettings.teamFormat)) {
+      const prevFmt = this.settings.teamFormat;
+      this.settings.teamFormat = nextSettings.teamFormat;
+      if (prevFmt !== nextSettings.teamFormat) {
+        this.teamScores = { A: 0, B: 0 };
+        this.teamWins = { A: 0, B: 0 };
+        this.autoAssignTeams();
+      }
     }
     if (typeof nextSettings.stacking === 'boolean') {
       this.settings.stacking = nextSettings.stacking;
@@ -623,11 +763,16 @@ class UnoRoom {
     if (requesterId !== this.hostId) {
       return { error: 'Only the host can start the game.' };
     }
-    if (this.players.length < MIN_PLAYERS) {
-      return { error: 'Need at least 2 players (or add AI bots) to start.' };
-    }
     if (this.phase === 'playing') {
       return { error: 'Game is already running.' };
+    }
+    const valid = this.validateStartConditions();
+    if (valid.error) {
+      return valid;
+    }
+
+    if (this.isTeamMode()) {
+      this.interleavePlayersByTeam(); // Guarantee opposite (2v2) / alternating (3v3) seating!
     }
 
     this.clearAllTimers();
@@ -810,6 +955,31 @@ class UnoRoom {
     player.calledUno = false;
     player.caughtUno = false;
 
+    if (this.isTeamMode()) {
+      const team = player.team || 'A';
+      const goal = this.settings.teamFormat === '3v3' ? 2 : 1;
+      const teamDoneCount = this.players.filter((p) => p.team === team && p.finishedRank > 0).length;
+      const activeLeft = this.getActivePlayers();
+
+      if (teamDoneCount >= goal || activeLeft.length <= 1) {
+        this.finishRound(player, fx, team);
+        return true;
+      }
+
+      // 3v3: 1st finisher on a team goes to spectate until a 2nd teammate finishes!
+      this.lastActionText = `${player.name} (Team ${team}) finished (${teamDoneCount}/${goal})! Spectating — 1 more needed for Team ${team} Victory!`;
+      fx.push({
+        type: 'player_finished',
+        playerId: player.id,
+        playerName: player.name,
+        rank: player.finishedRank,
+        team,
+        teamDoneCount,
+        teamGoal: goal
+      });
+      return false;
+    }
+
     const target = this.getTargetWinnersCount();
     const activeLeft = this.getActivePlayers();
 
@@ -919,7 +1089,9 @@ class UnoRoom {
     for (const vulnerable of this.players) {
       if (!vulnerable.finishedRank && vulnerable.hand.length === 1 && !vulnerable.calledUno && !vulnerable.caughtUno) {
         if (this.botCatchTimers.has(vulnerable.id)) continue;
-        const bots = this.players.filter((p) => !p.finishedRank && p.isBot && p.id !== vulnerable.id);
+        const bots = this.players.filter(
+          (p) => !p.finishedRank && p.isBot && p.id !== vulnerable.id && (!this.isTeamMode() || p.team !== vulnerable.team)
+        );
         if (bots.length === 0) continue;
         if (Math.random() > 0.7) continue;
         const catcher = bots[Math.floor(Math.random() * bots.length)];
@@ -1015,9 +1187,10 @@ class UnoRoom {
       return;
     }
 
-    const nextIdx = ((this.turnIndex + this.direction) % this.players.length + this.players.length) % this.players.length;
+    const nextIdx = this.getNextActiveIndex(this.turnIndex, 1);
     const nextPlayer = this.players[nextIdx];
-    const nextLow = nextPlayer && nextPlayer.hand.length <= 2;
+    const nextIsTeammate = this.isTeamMode() && nextPlayer && nextPlayer.team && nextPlayer.team === bot.team;
+    const nextLow = !nextIsTeammate && nextPlayer && nextPlayer.hand.length <= 2;
 
     const scored = validCards.map((c) => {
       const face = projectCard(c, this.side, this.settings.mode);
@@ -1027,18 +1200,19 @@ class UnoRoom {
         return { c, face, score };
       }
       if (face.color === this.currentColor && !isWild(face)) score += 12;
-      if (face.value === 'draw5') score += nextLow ? 65 : 40;
+      if (face.value === 'draw5') score += nextIsTeammate ? -35 : (nextLow ? 65 : 40);
       if (face.value === 'skip_all') score += 48;
-      if (face.value === 'draw2' || face.value === 'draw1') score += nextLow ? 42 : 20;
-      if (face.value === 'skip') score += nextLow ? 38 : 18;
-      if (face.value === 'reverse') score += nextLow ? 30 : 14;
+      if (face.value === 'draw2' || face.value === 'draw1') score += nextIsTeammate ? -28 : (nextLow ? 42 : 20);
+      if (face.value === 'skip') score += nextIsTeammate ? -24 : (nextLow ? 38 : 18);
+      if (face.value === 'reverse') score += nextIsTeammate ? 22 : (nextLow ? 30 : 14);
       if (face.value === 'flip') score += nextLow ? 35 : (this.side === 'light' ? 26 : 12);
       if (this.settings.ruleSevenSwap && this.side === 'light' && face.value === '7' && bot.hand.length > 1) {
-        const oppCounts = this.players
-          .filter((p) => !p.finishedRank && p.id !== bot.id)
-          .map((p) => p.hand.length);
+        const oppPool = this.players.filter(
+          (p) => !p.finishedRank && p.id !== bot.id && (!this.isTeamMode() || p.team !== bot.team)
+        );
+        const oppCounts = oppPool.map((p) => p.hand.length);
         const minOpp = oppCounts.length ? Math.min(...oppCounts) : bot.hand.length;
-        // Bots love swapping when someone else has fewer cards!
+        // Bots love swapping when an opponent has fewer cards!
         score += minOpp + 1 < bot.hand.length ? 52 : -22;
       }
       if (this.settings.ruleMultiPlay && /^[0-9]$/.test(face.value)) {
@@ -1051,7 +1225,7 @@ class UnoRoom {
       }
       if (face.value === 'wild') score += bot.hand.length <= 2 ? 25 : -10;
       if (face.value === 'wild4' || face.value === 'wild2' || face.value === 'wild_color') {
-        score += nextLow ? 38 : (bot.hand.length <= 2 ? 28 : -12);
+        score += nextIsTeammate ? -30 : (nextLow ? 38 : (bot.hand.length <= 2 ? 28 : -12));
       }
       const num = parseInt(face.value, 10);
       if (!Number.isNaN(num)) score += num * 0.5;
@@ -1067,7 +1241,10 @@ class UnoRoom {
 
     let swapTargetId = null;
     if (this.settings.ruleSevenSwap && this.side === 'light' && chosenFace.value === '7') {
-      const opps = this.players.filter((p) => !p.finishedRank && p.id !== bot.id);
+      let opps = this.players.filter(
+        (p) => !p.finishedRank && p.id !== bot.id && (!this.isTeamMode() || p.team !== bot.team)
+      );
+      if (opps.length === 0) opps = this.players.filter((p) => !p.finishedRank && p.id !== bot.id);
       if (opps.length > 0) {
         opps.sort((a, b) => a.hand.length - b.hand.length);
         swapTargetId = opps[0].id;
@@ -1599,6 +1776,9 @@ class UnoRoom {
     const catcher = this.getPlayer(catcherId);
     const target = this.getPlayer(targetId);
     if (!catcher || !target || catcher.id === target.id) return { error: 'Invalid UNO catch.' };
+    if (this.isTeamMode() && catcher.team && catcher.team === target.team) {
+      return { error: "You can't catch your own teammate!" };
+    }
     if (target.hand.length !== 1 || target.calledUno || target.caughtUno) {
       return { error: `${target.name} is already safe!` };
     }
@@ -1748,8 +1928,13 @@ class UnoRoom {
       clearTimeout(this.liarBotChallengeTimer);
       this.liarBotChallengeTimer = null;
     }
+    const thrower = this.getPlayer(lastThrow.playerId);
     const eligibleBots = this.players.filter(
-      (p) => p.isBot && !p.finishedRank && p.id !== lastThrow.playerId
+      (p) =>
+        p.isBot &&
+        !p.finishedRank &&
+        p.id !== lastThrow.playerId &&
+        (!this.isTeamMode() || !thrower || p.team !== thrower.team)
     );
     if (eligibleBots.length === 0) return;
 
@@ -1985,6 +2170,10 @@ class UnoRoom {
     if (voterId === this.liarLastThrow.playerId) return { error: 'You cannot challenge your own throw.' };
 
     if (action === 'liar') {
+      const thrower = this.getPlayer(this.liarLastThrow.playerId);
+      if (this.isTeamMode() && thrower && voter.team && voter.team === thrower.team) {
+        return { error: "You can't call LIAR on your own teammate!" };
+      }
       this.triggerLiarReveal(voter);
       return { ok: true };
     }
@@ -2165,7 +2354,7 @@ class UnoRoom {
     return { ok: true };
   }
 
-  finishRound(winner, fx) {
+  finishRound(winner, fx, explicitWinningTeam = null) {
     this.clearAllTimers();
     this.phase = 'finished';
     if (!winner && this.finishOrder.length > 0) {
@@ -2174,17 +2363,22 @@ class UnoRoom {
     if (!winner) winner = this.players[0];
     this.winnerId = winner.id;
 
+    const isTeam = this.isTeamMode();
+    const winningTeam = isTeam ? (explicitWinningTeam || winner.team || 'A') : null;
+
     let pointsEarned = 0;
     const breakdowns = this.players.map((p) => {
-      const handPoints = p.id === winner.id
-        ? 0
-        : p.hand.reduce((sum, c) => sum + cardPoints(c, this.settings.mode, this.side), 0);
-      if (p.id !== winner.id) pointsEarned += handPoints;
+      const countsForPoints = isTeam ? p.team !== winningTeam : p.id !== winner.id;
+      const handPoints = countsForPoints
+        ? p.hand.reduce((sum, c) => sum + cardPoints(c, this.settings.mode, this.side), 0)
+        : 0;
+      if (countsForPoints) pointsEarned += handPoints;
       return {
         playerId: p.id,
         name: p.name,
         accent: p.accent,
         avatar: p.avatar,
+        team: p.team || null,
         isBot: p.isBot,
         cardsLeft: p.hand.length,
         finishedRank: p.finishedRank || 0,
@@ -2192,24 +2386,41 @@ class UnoRoom {
       };
     });
 
-    winner.score += pointsEarned;
-    winner.wins += 1;
+    if (isTeam) {
+      this.teamScores[winningTeam] = (this.teamScores[winningTeam] || 0) + pointsEarned;
+      this.teamWins[winningTeam] = (this.teamWins[winningTeam] || 0) + 1;
+      for (const p of this.players) {
+        if (p.team === winningTeam) {
+          p.score += pointsEarned;
+          p.wins += 1;
+        }
+      }
+    } else {
+      winner.score += pointsEarned;
+      winner.wins += 1;
+    }
 
-    // Sort by podium rank (#1, #2, #3), then active players by fewest cards left
+    // Sort: in team mode winning team first, then by finishedRank / fewest cards left
     const rankings = this.players
       .map((p) => ({
         playerId: p.id,
         name: p.name,
         accent: p.accent,
         avatar: p.avatar,
+        team: p.team || null,
         isBot: p.isBot,
         score: p.score,
         wins: p.wins,
         cardsLeft: p.hand.length,
         finishedRank: p.finishedRank || 0,
-        roundPoints: p.id === winner.id ? pointsEarned : 0
+        roundPoints: isTeam ? (p.team === winningTeam ? pointsEarned : 0) : (p.id === winner.id ? pointsEarned : 0)
       }))
       .sort((a, b) => {
+        if (isTeam) {
+          const aw = a.team === winningTeam ? 0 : 1;
+          const bw = b.team === winningTeam ? 0 : 1;
+          if (aw !== bw) return aw - bw;
+        }
         const ra = a.finishedRank || 999;
         const rb = b.finishedRank || 999;
         if (ra !== rb) return ra - rb;
@@ -2219,25 +2430,43 @@ class UnoRoom {
     this.lastRoundSummary = {
       roundNumber: this.roundNumber,
       mode: this.settings.mode,
+      teamFormat: this.settings.teamFormat,
       side: this.side,
       winnerId: winner.id,
       winnerName: winner.name,
+      winningTeam,
+      teamScores: { ...this.teamScores },
+      teamWins: { ...this.teamWins },
       targetWinners: this.getTargetWinnersCount(),
       pointsEarned,
       breakdowns,
       rankings
     };
 
-    const top3Names = rankings
-      .filter((r) => r.finishedRank >= 1 && r.finishedRank <= 3)
-      .map((r) => `#${r.finishedRank} ${r.name}`)
-      .join(' · ');
-    this.lastActionText = top3Names
-      ? `Round ${this.roundNumber} complete! ${top3Names}`
-      : `${winner.name} wins Round ${this.roundNumber}! (+${pointsEarned} pts)`;
+    if (isTeam) {
+      const finishers = rankings
+        .filter((r) => r.team === winningTeam && r.finishedRank > 0)
+        .map((r) => r.name)
+        .join(' & ');
+      this.lastActionText = `TEAM ${winningTeam} wins Round ${this.roundNumber}! (${finishers || winner.name}, +${pointsEarned} pts)`;
+    } else {
+      const top3Names = rankings
+        .filter((r) => r.finishedRank >= 1 && r.finishedRank <= 3)
+        .map((r) => `#${r.finishedRank} ${r.name}`)
+        .join(' · ');
+      this.lastActionText = top3Names
+        ? `Round ${this.roundNumber} complete! ${top3Names}`
+        : `${winner.name} wins Round ${this.roundNumber}! (+${pointsEarned} pts)`;
+    }
     this.turnDeadline = null;
     this.touch();
-    fx.push({ type: 'win', winnerId: winner.id, winnerName: winner.name, pointsEarned });
+    fx.push({
+      type: 'win',
+      winnerId: winner.id,
+      winnerName: winner.name,
+      winningTeam,
+      pointsEarned
+    });
     this.emitFx(fx);
   }
 
@@ -2285,8 +2514,9 @@ class UnoRoom {
       code: this.code,
       phase: this.phase,
       mode: this.settings.mode,
+      teamFormat: this.settings.teamFormat,
       playerCount: this.players.length,
-      maxPlayers: MAX_PLAYERS,
+      maxPlayers: this.getRequiredPlayersForFormat() || MAX_PLAYERS,
       hostName: (this.getPlayer(this.hostId) || {}).name || 'Host',
       stacking: this.settings.stacking,
       drawUntilPlayable: this.settings.drawUntilPlayable
@@ -2295,6 +2525,7 @@ class UnoRoom {
 
   getStateForPlayer(viewerId) {
     const isLiar = this.settings.mode === 'liar';
+    const isTeam = this.isTeamMode();
     const topRaw = this.getTopCard();
     const topCard = isLiar ? null : projectCard(topRaw, this.side, this.settings.mode);
     const current = this.getCurrentPlayer();
@@ -2302,6 +2533,10 @@ class UnoRoom {
     const isViewerSpectating = Boolean(viewer && viewer.finishedRank > 0);
     const isViewerTurn = this.phase === 'playing' && !isViewerSpectating && current && current.id === viewerId;
     const isFinalCheck = Boolean(isLiar && this.liarFinalCheckDeadline);
+    const lastThrower = this.liarLastThrow ? this.getPlayer(this.liarLastThrow.playerId) : null;
+    const isLastThrowTeammate = Boolean(
+      isTeam && viewer && lastThrower && viewer.team && viewer.team === lastThrower.team
+    );
     const canChallengeLast =
       isLiar &&
       this.phase === 'playing' &&
@@ -2314,12 +2549,25 @@ class UnoRoom {
       : [];
     const skipAllRequired = eligibleSkipAll.length;
     const skipAllCount = eligibleSkipAll.filter((p) => this.liarSkipAllVotes[p.id]).length;
+    const teamCounts = this.getTeamCounts();
+    const teamFinished = {
+      A: this.players.filter((p) => p.team === 'A' && p.finishedRank > 0).length,
+      B: this.players.filter((p) => p.team === 'B' && p.finishedRank > 0).length
+    };
 
     return {
       code: this.code,
       isPublic: this.isPublic,
       phase: this.phase,
       mode: this.settings.mode,
+      teamFormat: this.settings.teamFormat,
+      isTeamMode: isTeam,
+      requiredPlayers: this.getRequiredPlayersForFormat(),
+      teamWinGoal: this.settings.teamFormat === '3v3' ? 2 : (this.settings.teamFormat === '2v2' ? 1 : null),
+      teamCounts,
+      teamFinished,
+      teamScores: { ...this.teamScores },
+      teamWins: { ...this.teamWins },
       side: this.side,
       hostId: this.hostId,
       roundNumber: this.roundNumber,
@@ -2351,6 +2599,7 @@ class UnoRoom {
             activeClaim: this.liarActiveClaim,
             mustChooseClaim: this.liarMustChooseClaim,
             isFinalCheck,
+            isLastThrowTeammate,
             lastThrow: this.liarLastThrow
               ? {
                   playerId: this.liarLastThrow.playerId,
@@ -2359,7 +2608,7 @@ class UnoRoom {
                   count: this.liarLastThrow.count
                 }
               : null,
-            canCallLiar: canChallengeLast,
+            canCallLiar: Boolean(canChallengeLast && !isLastThrowTeammate),
             canSkipTurn: Boolean(isViewerTurn && !isFinalCheck && this.liarSubPhase === 'play' && this.liarLastThrow && !this.liarMustChooseClaim),
             canSkipAll: Boolean(canChallengeLast && !this.liarSkipAllVotes[viewerId]),
             hasVotedSkipAll: Boolean(this.liarSkipAllVotes[viewerId]),
@@ -2369,8 +2618,16 @@ class UnoRoom {
           }
         : null,
       players: this.players.map((p) => {
+        const isTeammate = Boolean(
+          isTeam && viewer && p.id !== viewerId && p.team && viewer.team && p.team === viewer.team
+        );
         const projectedHand =
           p.id === viewerId
+            ? p.hand.map((c) => projectCard(c, this.side, this.settings.mode))
+            : undefined;
+        // STRICT authority: ONLY same-team players receive teammateHand!
+        const teammateHand =
+          isTeammate && this.phase === 'playing' && !p.finishedRank
             ? p.hand.map((c) => projectCard(c, this.side, this.settings.mode))
             : undefined;
         const playableUids =
@@ -2387,6 +2644,8 @@ class UnoRoom {
           name: p.name,
           avatar: p.avatar,
           accent: p.accent,
+          team: p.team || null,
+          isTeammate,
           isBot: p.isBot,
           connected: p.connected,
           seatIndex: p.seatIndex,
@@ -2401,12 +2660,14 @@ class UnoRoom {
             !isLiar &&
             !isViewerSpectating &&
             !p.finishedRank &&
+            !isTeammate &&
             this.phase === 'playing' &&
             p.id !== viewerId &&
             p.hand.length === 1 &&
             !p.calledUno &&
             !p.caughtUno,
           hand: projectedHand,
+          teammateHand,
           playableUids
         };
       })
@@ -2417,6 +2678,7 @@ class UnoRoom {
 module.exports = {
   UnoRoom,
   GAME_MODES,
+  TEAM_FORMATS,
   MAX_PLAYERS,
   MIN_PLAYERS,
   randomRoomCode,

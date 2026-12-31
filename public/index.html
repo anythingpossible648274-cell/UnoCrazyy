@@ -160,6 +160,10 @@
           </div>
 
           <div class="lobby-cta-group">
+            <button type="button" class="team-format-btn" id="btn-cycle-team-format" data-format="single" title="Switch Team Format (Single / 2v2 / 3v3)">
+              <span class="tf-dot"></span>
+              <span id="label-team-format">Single</span>
+            </button>
             <button type="button" class="custom-rules-btn" id="btn-custom-rules" title="Configure Custom Rules">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
               <span>Custom Rules</span>
@@ -187,6 +191,11 @@
           </button>
           <div class="hud-chip mode-hud" id="hud-mode-chip">
             <span class="chip-mono" id="hud-mode-label">CLASSIC</span>
+          </div>
+          <div class="hud-chip team-score-hud hidden" id="hud-team-scores">
+            <span class="ts-a" id="hud-score-a">A 0</span>
+            <span class="ts-sep">:</span>
+            <span class="ts-b" id="hud-score-b">0 B</span>
           </div>
           <div class="hud-chip">
             <span class="chip-label">RND</span>
@@ -388,12 +397,52 @@
         <h2 class="results-winner" id="results-winner">Winner!</h2>
         <p class="results-points" id="results-points">+120 points awarded</p>
 
+        <div class="results-team-banner hidden" id="results-team-banner">
+          <div class="rtb-side is-a" id="rtb-a">
+            <span class="rtb-label">TEAM A</span>
+            <span class="rtb-score" id="rtb-score-a">0 pts</span>
+            <span class="rtb-wins" id="rtb-wins-a">0W</span>
+          </div>
+          <span class="rtb-vs">VS</span>
+          <div class="rtb-side is-b" id="rtb-b">
+            <span class="rtb-label">TEAM B</span>
+            <span class="rtb-score" id="rtb-score-b">0 pts</span>
+            <span class="rtb-wins" id="rtb-wins-b">0W</span>
+          </div>
+        </div>
+
         <div class="leaderboard" id="results-leaderboard"></div>
 
         <div class="results-actions">
           <button type="button" class="btn btn-secondary" id="btn-results-lobby">Back to Lounge</button>
           <button type="button" class="btn btn-primary btn-lg" id="btn-results-rematch">Play Next Round</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Alert / Validation Popup Modal (Team start checks, etc.) -->
+    <div class="modal-backdrop hidden" id="modal-alert" role="alertdialog" aria-modal="true" aria-label="Notice">
+      <div class="alert-modal glass-walnut">
+        <div class="alert-icon" aria-hidden="true">!</div>
+        <h2 class="alert-title" id="alert-title">Cannot Start Match</h2>
+        <p class="alert-message" id="alert-message"></p>
+        <button type="button" class="btn btn-primary btn-lg" id="btn-close-alert">Got It</button>
+      </div>
+    </div>
+
+    <!-- Teammate Hand Peek Modal (2v2 / 3v3) -->
+    <div class="modal-backdrop hidden" id="modal-teammate-peek" role="dialog" aria-modal="true" aria-label="Teammate hand">
+      <div class="peek-modal glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker" id="peek-kicker">TEAMMATE CARDS</span>
+            <h2 id="peek-title">Teammate</h2>
+          </div>
+          <button type="button" class="icon-btn" id="btn-close-peek" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="peek-cards-grid" id="peek-cards-grid"></div>
       </div>
     </div>
 

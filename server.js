@@ -401,12 +401,29 @@ wss.on('connection', (ws) => {
         break;
       }
 
+      case 'set_team': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.setPlayerTeam(meta.playerId, msg.targetId || meta.playerId, msg.team);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+          break;
+        }
+        broadcastRoomState(room);
+        break;
+      }
+
       case 'start_game': {
         const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
         if (!room) break;
         const res = room.startGame(meta.playerId);
         if (res.error) {
-          safeSend(ws, { type: 'error', message: res.error });
+          safeSend(ws, {
+            type: 'error',
+            message: res.error,
+            modal: Boolean(res.errorTitle),
+            title: res.errorTitle || 'Cannot Start Match'
+          });
         }
         break;
       }
