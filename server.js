@@ -65,11 +65,62 @@ function broadcastRoomFxOnly(room, fx) {
   }
 }
 
+const LOBBY_DISCONNECT_GRACE_MS = 15000;
+const lobbyDisconnectTimers = new Map(); // `${code}:${playerId}` -> Timeout
+
+function cancelLobbyDisconnectTimer(code, playerId) {
+  const key = `${code}:${playerId}`;
+  const t = lobbyDisconnectTimers.get(key);
+  if (t) {
+    clearTimeout(t);
+    lobbyDisconnectTimers.delete(key);
+  }
+}
+
+function clearLobbyDisconnectTimersForRoom(code) {
+  const prefix = `${code}:`;
+  for (const [key, t] of lobbyDisconnectTimers.entries()) {
+    if (key.startsWith(prefix)) {
+      clearTimeout(t);
+      lobbyDisconnectTimers.delete(key);
+    }
+  }
+}
+
+function scheduleLobbyDisconnectRemoval(code, playerId) {
+  cancelLobbyDisconnectTimer(code, playerId);
+  const key = `${code}:${playerId}`;
+  const timer = setTimeout(() => {
+    lobbyDisconnectTimers.delete(key);
+    const room = rooms.get(code);
+    if (!room || room.phase !== 'lobby') return;
+    const p = room.getPlayer(playerId);
+    if (!p || p.connected) return;
+
+    const res = room.removePlayer(playerId);
+    if (res.empty) {
+      clearLobbyDisconnectTimersForRoom(code);
+      room.clearAllTimers();
+      rooms.delete(code);
+      roomSockets.delete(code);
+    } else {
+      broadcastRoomState(room, [
+        { type: 'system', text: `${res.removed.name} disconnected.` }
+      ]);
+    }
+    broadcastLobbyList();
+  }, LOBBY_DISCONNECT_GRACE_MS);
+  lobbyDisconnectTimers.set(key, timer);
+}
+
 function getOpenRoomsList() {
   const list = [];
   for (const room of rooms.values()) {
-    const hasHuman = room.players.some((p) => !p.isBot);
-    if (hasHuman && room.isPublic && room.phase === 'lobby' && room.players.length < MAX_PLAYERS) {
+    const activeSockets = roomSockets.get(room.code);
+    const host = room.getPlayer(room.hostId);
+    const hasConnectedHost = Boolean(host && !host.isBot && host.connected);
+    const hasSocket = Boolean(activeSockets && activeSockets.size > 0);
+    if (hasSocket && hasConnectedHost && room.isPublic && room.phase === 'lobby' && room.players.length < MAX_PLAYERS) {
       list.push(room.getPublicSummary());
     }
   }
@@ -112,6 +163,7 @@ function detachSocketFromRoom(ws, removeFromGame = false) {
   if (!meta || !meta.roomCode) return;
 
   const code = meta.roomCode;
+  const playerId = meta.playerId;
   const room = rooms.get(code);
   const set = roomSockets.get(code);
   if (set) {
@@ -121,8 +173,10 @@ function detachSocketFromRoom(ws, removeFromGame = false) {
 
   if (room) {
     if (removeFromGame) {
-      const res = room.removePlayer(meta.playerId);
+      cancelLobbyDisconnectTimer(code, playerId);
+      const res = room.removePlayer(playerId);
       if (res.empty) {
+        clearLobbyDisconnectTimersForRoom(code);
         room.clearAllTimers();
         rooms.delete(code);
         roomSockets.delete(code);
@@ -132,10 +186,13 @@ function detachSocketFromRoom(ws, removeFromGame = false) {
         ]);
       }
     } else {
-      const p = room.getPlayer(meta.playerId);
+      const p = room.getPlayer(playerId);
       if (p) {
         p.connected = false;
         broadcastRoomState(room);
+        if (room.phase === 'lobby') {
+          scheduleLobbyDisconnectRemoval(code, playerId);
+        }
       }
     }
   }
@@ -252,6 +309,7 @@ wss.on('connection', (ws) => {
           const existing = room.getPlayerByToken(msg.token);
           if (existing) {
             detachSocketFromRoom(ws, false);
+            cancelLobbyDisconnectTimer(room.code, existing.id);
             existing.connected = true;
             meta.roomCode = room.code;
             meta.playerId = existing.id;
@@ -267,6 +325,7 @@ wss.on('connection', (ws) => {
               state: room.getStateForPlayer(existing.id)
             });
             broadcastRoomState(room);
+            broadcastLobbyList();
             break;
           }
         }
@@ -310,6 +369,7 @@ wss.on('connection', (ws) => {
           break;
         }
 
+        cancelLobbyDisconnectTimer(room.code, player.id);
         player.connected = true;
         meta.roomCode = room.code;
         meta.playerId = player.id;
@@ -325,6 +385,7 @@ wss.on('connection', (ws) => {
           state: room.getStateForPlayer(player.id)
         });
         broadcastRoomState(room);
+        broadcastLobbyList();
         break;
       }
 
@@ -583,7 +644,9 @@ const heartbeat = setInterval(() => {
     const activeSockets = roomSockets.get(code);
     const hasConnectedSockets = activeSockets && activeSockets.size > 0;
     const idleMs = now - room.updatedAt;
-    if ((!hasConnectedSockets && idleMs > 10 * 60 * 1000) || idleMs > 3 * 60 * 60 * 1000) {
+    const staleEmptyLobby = room.phase === 'lobby' && !hasConnectedSockets && idleMs > 20 * 1000;
+    if (staleEmptyLobby || (!hasConnectedSockets && idleMs > 10 * 60 * 1000) || idleMs > 3 * 60 * 60 * 1000) {
+      clearLobbyDisconnectTimersForRoom(code);
       room.clearAllTimers();
       rooms.delete(code);
       roomSockets.delete(code);

@@ -521,7 +521,8 @@ class UnoRoom {
     }
 
     if (this.hostId === playerId) {
-      this.hostId = humanPlayers[0].id;
+      const nextHost = humanPlayers.find((p) => p.connected) || humanPlayers[0];
+      this.hostId = nextHost.id;
     }
 
     if (this.phase === 'playing') {
