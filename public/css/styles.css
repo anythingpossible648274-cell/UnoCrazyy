@@ -3975,3 +3975,280 @@ button, .uno-card, .deck-anchor {
   .seg-btn { padding: 6px 4px; font-size: 0.74rem; }
   .settings-note { font-size: 0.68rem; }
 }
+
+/* ==================== VIP Special Username (NaahNotMeDude) ==================== */
+
+@keyframes vipChromaWave {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 300% 50%; }
+}
+
+@keyframes vipSparkleTwinkle {
+  0%, 100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.25) rotate(0deg);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -58%) scale(1.08) rotate(35deg);
+  }
+  55% {
+    opacity: 0.85;
+    transform: translate(-50%, -66%) scale(0.75) rotate(75deg);
+  }
+  80% {
+    opacity: 0.15;
+    transform: translate(-50%, -74%) scale(0.35) rotate(110deg);
+  }
+}
+
+@keyframes vipAuraGlow {
+  0%, 100% {
+    border-color: rgba(255, 95, 162, 0.72);
+    box-shadow: 0 0 14px rgba(255, 95, 162, 0.28), 0 0 26px rgba(56, 189, 248, 0.16);
+  }
+  33% {
+    border-color: rgba(250, 204, 21, 0.78);
+    box-shadow: 0 0 16px rgba(250, 204, 21, 0.3), 0 0 28px rgba(74, 222, 128, 0.18);
+  }
+  66% {
+    border-color: rgba(56, 189, 248, 0.78);
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.32), 0 0 28px rgba(168, 85, 247, 0.22);
+  }
+}
+
+.vip-name-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  overflow: visible;
+  vertical-align: baseline;
+  isolation: isolate;
+}
+
+.vip-name-text {
+  font-weight: 800;
+  letter-spacing: 0.015em;
+  background-image: linear-gradient(
+    90deg,
+    #ff5f6d 0%,
+    #ffc371 14%,
+    #fef08a 28%,
+    #4ade80 42%,
+    #38bdf8 57%,
+    #a855f7 72%,
+    #f472b6 86%,
+    #ff5f6d 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: vipChromaWave 4.6s linear infinite;
+  filter: drop-shadow(0 0 6px rgba(244, 114, 182, 0.38)) drop-shadow(0 0 10px rgba(56, 189, 248, 0.22));
+  will-change: background-position;
+}
+
+.vip-sparkle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  background: radial-gradient(circle, #ffffff 15%, #fef08a 58%, rgba(255, 255, 255, 0) 100%);
+  clip-path: polygon(
+    50% 0%,
+    63% 37%,
+    100% 50%,
+    63% 63%,
+    50% 100%,
+    37% 63%,
+    0% 50%,
+    37% 37%
+  );
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.92));
+  opacity: 0;
+  z-index: 3;
+  will-change: transform, opacity;
+}
+
+.vip-sparkle.s1 {
+  top: 4%;
+  left: 12%;
+  animation: vipSparkleTwinkle 2.4s ease-in-out infinite;
+}
+
+.vip-sparkle.s2 {
+  top: -6%;
+  right: 8%;
+  width: 10px;
+  height: 10px;
+  background: radial-gradient(circle, #ffffff 15%, #67e8f9 55%, rgba(255, 255, 255, 0) 100%);
+  animation: vipSparkleTwinkle 2.9s ease-in-out 0.8s infinite;
+}
+
+.vip-sparkle.s3 {
+  top: 78%;
+  left: 56%;
+  width: 7px;
+  height: 7px;
+  background: radial-gradient(circle, #ffffff 15%, #f9a8d4 55%, rgba(255, 255, 255, 0) 100%);
+  animation: vipSparkleTwinkle 2.2s ease-in-out 1.4s infinite;
+}
+
+.vip-name-wrap.is-inline .vip-sparkle {
+  width: 7px;
+  height: 7px;
+}
+
+/* Allow full mythic name + sparkles to breathe without harsh clipping */
+.opp-name.is-vip-name,
+.self-name.is-vip-name,
+.lobby-seat-name.is-vip-name,
+.lb-name.is-vip-name {
+  overflow: visible;
+  text-overflow: clip;
+  max-width: none;
+}
+
+.opp-card.is-vip,
+.self-badge.is-vip,
+.lobby-seat.is-vip,
+.room-row.is-vip,
+.lb-row.is-vip {
+  position: relative;
+  border-color: rgba(244, 114, 182, 0.72);
+  animation: vipAuraGlow 5.4s ease-in-out infinite;
+}
+
+.opp-card.is-vip::before,
+.self-badge.is-vip::before,
+.lobby-seat.is-vip::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 95, 109, 0.48),
+    rgba(254, 240, 138, 0.48),
+    rgba(74, 222, 128, 0.44),
+    rgba(56, 189, 248, 0.5),
+    rgba(168, 85, 247, 0.5),
+    rgba(255, 95, 109, 0.48)
+  );
+  background-size: 300% 100%;
+  animation: vipChromaWave 5.4s linear infinite;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.opponent-seat.is-active .opp-card.is-vip,
+.self-badge.is-active.is-vip {
+  border-color: rgba(250, 204, 21, 0.96);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 0 22px rgba(250, 204, 21, 0.45), 0 0 32px rgba(168, 85, 247, 0.28);
+}
+
+.lobby-seat.is-vip {
+  background: linear-gradient(160deg, rgba(36, 22, 52, 0.88), rgba(13, 30, 38, 0.9));
+}
+
+.room-row.is-vip {
+  background: linear-gradient(90deg, rgba(46, 22, 54, 0.65), rgba(16, 36, 44, 0.58));
+}
+
+.lb-row.is-vip {
+  background: linear-gradient(90deg, rgba(58, 24, 62, 0.58), rgba(16, 40, 52, 0.55));
+}
+
+.lobby-seat-name.is-vip-name {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-size: 0.72rem;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.lobby-seat-name.is-vip-name .seat-you-suffix {
+  font-size: 0.58rem;
+  font-weight: 700;
+  color: rgba(247, 241, 227, 0.72);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lobby-seats.is-seven .lobby-seat-name.is-vip-name {
+  font-size: 0.64rem;
+}
+
+.self-badge.is-vip {
+  width: max-content;
+  max-width: 100%;
+  padding-right: 14px;
+}
+
+.opponent-seat.is-vip-seat {
+  z-index: 6;
+}
+
+.opp-card.is-vip {
+  padding-right: 12px;
+}
+
+/* Keep Low Graphics smooth while preserving the special VIP identity */
+.app-shell[data-gfx="low"] .vip-name-text {
+  filter: none;
+}
+.app-shell[data-gfx="low"] .vip-sparkle {
+  filter: none;
+}
+.app-shell[data-gfx="low"] .opp-card.is-vip,
+.app-shell[data-gfx="low"] .self-badge.is-vip,
+.app-shell[data-gfx="low"] .lobby-seat.is-vip,
+.app-shell[data-gfx="low"] .room-row.is-vip,
+.app-shell[data-gfx="low"] .lb-row.is-vip {
+  animation: none;
+  border-color: rgba(244, 114, 182, 0.78);
+}
+.app-shell[data-gfx="low"] .opp-card.is-vip::before,
+.app-shell[data-gfx="low"] .self-badge.is-vip::before,
+.app-shell[data-gfx="low"] .lobby-seat.is-vip::before {
+  display: none;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .opp-name.is-vip-name {
+    font-size: 0.6rem;
+    max-width: none;
+    letter-spacing: -0.01em;
+  }
+  .self-badge.is-vip {
+    width: max-content;
+    max-width: 148px;
+    padding-right: 10px;
+  }
+  .self-name.is-vip-name {
+    font-size: 0.6rem;
+    letter-spacing: -0.01em;
+  }
+  .lobby-seats.is-seven .lobby-seat-name.is-vip-name {
+    font-size: 0.52rem;
+    letter-spacing: -0.02em;
+  }
+  .lobby-seat-name.is-vip-name .seat-you-suffix {
+    font-size: 0.48rem;
+  }
+  .vip-sparkle {
+    width: 7px;
+    height: 7px;
+  }
+  .vip-sparkle.s2 {
+    width: 8px;
+    height: 8px;
+  }
+}

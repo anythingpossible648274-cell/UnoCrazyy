@@ -736,9 +736,10 @@
       .map((r) => {
         const pips = Array.from({ length: r.maxPlayers }, (_, i) => `<span class="seat-pip ${i < r.playerCount ? 'filled' : ''}"></span>`).join('');
         const modeTag = MODE_LABELS[r.mode] || 'Classic';
-        return `<div class="room-row">
+        const vip = isVipName(r.hostName);
+        return `<div class="room-row ${vip ? 'is-vip' : ''}">
           <div class="room-row-info">
-            <span class="room-row-title">${escapeHtml(r.hostName)}'s Table</span>
+            <span class="room-row-title">${renderPlayerNameHTML(r.hostName)}'s Table</span>
             <span class="room-row-meta">
               <span class="seat-pips">${pips}</span>
               <span>${r.playerCount}/${r.maxPlayers}</span>
@@ -865,10 +866,11 @@
         const isYou = p.id === room.youId;
         const pIsHost = p.id === room.hostId;
         const canRemove = host && !isYou;
-        items.push(`<div class="lobby-seat ${isYou ? 'is-you' : ''}" style="--seat-color:${p.accent}">
+        const vip = isVipName(p.name);
+        items.push(`<div class="lobby-seat ${isYou ? 'is-you' : ''} ${vip ? 'is-vip' : ''}" style="--seat-color:${p.accent}">
           ${canRemove ? `<button type="button" class="lobby-seat-kick" data-kick="${p.id}" title="Remove player" aria-label="Remove ${escapeHtml(p.name)}">×</button>` : ''}
           <div class="lobby-seat-avatar">${window.UnoCards.renderAvatarSVG(p.avatar)}</div>
-          <span class="lobby-seat-name">${escapeHtml(p.name)}${isYou ? ' (You)' : ''}</span>
+          <span class="lobby-seat-name ${vip ? 'is-vip-name' : ''}">${renderPlayerNameHTML(p.name)}${isYou ? `<span class="seat-you-suffix">${vip ? 'You' : ' (You)'}</span>` : ''}</span>
           ${
             pIsHost
               ? `<span class="lobby-seat-tag">Host</span>`
@@ -965,8 +967,9 @@
         const miniCount = isFinished ? 0 : Math.min(p.cardCount, 5);
         const miniCards = Array.from({ length: miniCount }, () => `<span class="opp-mini-card"></span>`).join('');
         const rankLabel = isFinished ? `#${p.finishedRank}` : '';
-        return `<div class="opponent-seat ${positions[idx]} ${isActive ? 'is-active' : ''} ${isFinished ? 'is-finished' : ''} ${!p.connected ? 'is-disconnected' : ''}" data-seat-player="${p.id}" style="--seat-color:${p.accent}">
-          <div class="opp-card">
+        const vip = isVipName(p.name);
+        return `<div class="opponent-seat ${positions[idx]} ${isActive ? 'is-active' : ''} ${isFinished ? 'is-finished' : ''} ${vip ? 'is-vip-seat' : ''} ${!p.connected ? 'is-disconnected' : ''}" data-seat-player="${p.id}" style="--seat-color:${p.accent}">
+          <div class="opp-card ${vip ? 'is-vip' : ''}">
             ${isFinished ? `<span class="opp-rank-badge rank-${p.finishedRank}">${rankLabel} DONE</span>` : ''}
             ${!isFinished && !isLiar && p.calledUno && p.cardCount === 1 ? `<span class="opp-uno-badge">UNO!</span>` : ''}
             ${!isFinished && isLiar && p.votedSkipAll ? `<span class="opp-skip-badge">SKIP ALL</span>` : ''}
@@ -979,7 +982,7 @@
             </div>
             <div class="opp-info">
               <div class="opp-name-row">
-                <span class="opp-name">${escapeHtml(p.name)}</span>
+                <span class="opp-name ${vip ? 'is-vip-name' : ''}">${renderPlayerNameHTML(p.name)}</span>
                 ${p.isBot ? `<span class="opp-bot-dot">BOT</span>` : ''}
               </div>
               <div class="opp-cards-row">
@@ -1010,7 +1013,7 @@
     $('hud-mode-label').textContent = isFlip
       ? `FLIP · ${(room.side || 'light').toUpperCase()}`
       : mode.toUpperCase();
-    $('action-ticker').textContent = room.lastActionText || 'Game in progress';
+    $('action-ticker').innerHTML = highlightVipInTextHTML(room.lastActionText || 'Game in progress');
 
     // Switch arena & bottom controls by mode
     $('center-arena').classList.toggle('hidden', isLiar);
@@ -1075,9 +1078,12 @@
 
     const you = getSelf();
     if (you) {
+      const vip = isVipName(you.name);
       $('self-avatar-wrap').style.setProperty('--seat-color', you.accent);
       $('self-avatar').innerHTML = window.UnoCards.renderAvatarSVG(you.avatar);
-      $('self-name').textContent = you.name;
+      $('self-name').classList.toggle('is-vip-name', vip);
+      $('self-name').innerHTML = renderPlayerNameHTML(you.name);
+      $('self-badge').classList.toggle('is-vip', vip);
       $('self-badge').classList.toggle('is-active', isMyTurn);
       $('self-turn-hint').textContent = isMyTurn
         ? room.drawnCardUid
@@ -1131,9 +1137,10 @@
     const ltEl = $('liar-last-throw');
     if (liar.lastThrow && liar.subPhase === 'play') {
       ltEl.classList.remove('hidden');
-      ltEl.textContent = liar.isFinalCheck
+      const ltMsg = liar.isFinalCheck
         ? `${liar.lastThrow.playerName} played LAST card(s) as [${liar.lastThrow.claim}]!`
         : `Last: ${liar.lastThrow.playerName} threw ${liar.lastThrow.count}× [${liar.lastThrow.claim}]`;
+      ltEl.innerHTML = highlightVipInTextHTML(ltMsg);
     } else {
       ltEl.classList.add('hidden');
     }
@@ -1179,9 +1186,12 @@
     // Self badge
     const you = getSelf();
     if (you) {
+      const vip = isVipName(you.name);
       $('self-avatar-wrap').style.setProperty('--seat-color', you.accent);
       $('self-avatar').innerHTML = window.UnoCards.renderAvatarSVG(you.avatar);
-      $('self-name').textContent = you.name;
+      $('self-name').classList.toggle('is-vip-name', vip);
+      $('self-name').innerHTML = renderPlayerNameHTML(you.name);
+      $('self-badge').classList.toggle('is-vip', vip);
       $('self-badge').classList.toggle('is-active', isMyTurn && !liar.isFinalCheck);
       $('self-turn-hint').textContent =
         liar.isFinalCheck
@@ -1239,12 +1249,13 @@
     const card = $('liar-reveal-card');
     card.classList.toggle('is-truth', r.isTruth);
     card.classList.toggle('is-lie', !r.isTruth);
-    $('reveal-kicker').textContent = `${r.challengerName.toUpperCase()} CALLED LIAR!`;
+    $('reveal-kicker').innerHTML = highlightVipInTextHTML(`${r.challengerName.toUpperCase()} CALLED LIAR!`);
     $('reveal-verdict').textContent = r.isTruth ? 'TRUTH!' : 'CAUGHT LYING!';
-    $('reveal-sub').textContent = r.isTruth
+    const subMsg = r.isTruth
       ? `${r.throwerName} told the truth — ${r.challengerName} picks up all ${r.totalPickedUp} cards!`
       : `${r.throwerName} was bluffing — picks up all ${r.totalPickedUp} cards!`;
-    $('reveal-last-label').textContent = `${r.throwerName}'s Throw (Claimed ${r.claim})`;
+    $('reveal-sub').innerHTML = highlightVipInTextHTML(subMsg);
+    $('reveal-last-label').innerHTML = highlightVipInTextHTML(`${r.throwerName}'s Throw (Claimed ${r.claim})`);
 
     const lastWrap = $('reveal-last-cards');
     lastWrap.innerHTML = r.lastCards
@@ -1786,7 +1797,7 @@
     const summary = room.lastRoundSummary;
     if (!summary) return;
     $('results-kicker').textContent = `ROUND ${summary.roundNumber} · ${(summary.mode || 'classic').toUpperCase()} · ${summary.rankings.length}P`;
-    $('results-winner').textContent = `${summary.winnerName} Wins!`;
+    $('results-winner').innerHTML = `${renderPlayerNameHTML(summary.winnerName)} Wins!`;
     $('results-points').textContent = `+${summary.pointsEarned} points awarded`;
 
     $('results-leaderboard').innerHTML = summary.rankings
@@ -1794,11 +1805,12 @@
         const displayRank = r.finishedRank > 0 ? r.finishedRank : i + 1;
         const rankCls = displayRank <= 3 ? `is-r${displayRank}` : '';
         const statusText = r.finishedRank > 0 ? `${r.wins}W` : `${r.cardsLeft} left`;
+        const vip = isVipName(r.name);
         return `
-      <div class="lb-row ${r.playerId === summary.winnerId ? 'is-winner' : ''}">
+      <div class="lb-row ${r.playerId === summary.winnerId ? 'is-winner' : ''} ${vip ? 'is-vip' : ''}">
         <div class="lb-left">
           <span class="lb-rank ${rankCls}">#${displayRank}</span>
-          <span class="lb-name">${escapeHtml(r.name)}${r.playerId === room.youId ? ' (You)' : ''}</span>
+          <span class="lb-name ${vip ? 'is-vip-name' : ''}">${renderPlayerNameHTML(r.name)}${r.playerId === room.youId ? ' (You)' : ''}</span>
         </div>
         <div class="lb-stats">
           <span>${statusText}</span>
@@ -1824,6 +1836,27 @@
       el.style.transition = 'opacity 0.25s';
       setTimeout(() => el.remove(), 260);
     }, 2800);
+  }
+
+  function isVipName(name) {
+    const cleaned = String(name || '').trim().toLowerCase();
+    return /^naahnotmedude(\s+\d+)?$/.test(cleaned);
+  }
+
+  function renderPlayerNameHTML(name, suffix = '') {
+    const safeName = escapeHtml(name);
+    const safeSuffix = suffix ? escapeHtml(suffix) : '';
+    if (!isVipName(name)) {
+      return `${safeName}${safeSuffix}`;
+    }
+    return `<span class="vip-name-wrap"><span class="vip-name-text" data-text="${safeName}">${safeName}</span><i class="vip-sparkle s1" aria-hidden="true"></i><i class="vip-sparkle s2" aria-hidden="true"></i><i class="vip-sparkle s3" aria-hidden="true"></i></span>${safeSuffix}`;
+  }
+
+  function highlightVipInTextHTML(text) {
+    const safe = escapeHtml(text);
+    return safe.replace(/\b(NaahNotMeDude(?:\s+\d+)?)\b/gi, (match) => {
+      return `<span class="vip-name-wrap is-inline"><span class="vip-name-text" data-text="${match}">${match}</span><i class="vip-sparkle s1" aria-hidden="true"></i><i class="vip-sparkle s2" aria-hidden="true"></i></span>`;
+    });
   }
 
   function escapeHtml(str) {
