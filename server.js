@@ -1,0 +1,485 @@
+'use strict';
+
+const http = require('http');
+const path = require('path');
+const express = require('express');
+const { WebSocketServer, WebSocket } = require('ws');
+const { UnoRoom, randomRoomCode } = require('./game/unoEngine');
+
+const PORT = parseInt(process.env.PORT || '8080', 10);
+const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
+
+const app = express();
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+const rooms = new Map(); // code -> UnoRoom
+const socketsByClient = new Map(); // ws -> { roomCode, playerId, token }
+const roomSockets = new Map(); // code -> Set<ws>
+
+function getRoomSockets(code) {
+  let set = roomSockets.get(code);
+  if (!set) {
+    set = new Set();
+    roomSockets.set(code, set);
+  }
+  return set;
+}
+
+function safeSend(ws, payload) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function broadcastRoomState(room, fx = null) {
+  const set = roomSockets.get(room.code);
+  if (!set) return;
+  for (const ws of set) {
+    const meta = socketsByClient.get(ws);
+    if (!meta || meta.roomCode !== room.code) continue;
+    safeSend(ws, {
+      type: 'state',
+      state: room.getStateForPlayer(meta.playerId),
+      fx: fx || undefined
+    });
+  }
+}
+
+function broadcastRoomFxOnly(room, fx) {
+  const set = roomSockets.get(room.code);
+  if (!set) return;
+  for (const ws of set) {
+    safeSend(ws, { type: 'fx', fx });
+  }
+}
+
+function getOpenRoomsList() {
+  const list = [];
+  for (const room of rooms.values()) {
+    if (room.isPublic && room.phase === 'lobby' && room.players.length < 5) {
+      list.push(room.getPublicSummary());
+    }
+  }
+  list.sort((a, b) => b.playerCount - a.playerCount);
+  return list.slice(0, 20);
+}
+
+function broadcastLobbyList() {
+  const list = getOpenRoomsList();
+  for (const [ws, meta] of socketsByClient.entries()) {
+    if (!meta.roomCode) {
+      safeSend(ws, { type: 'rooms', rooms: list });
+    }
+  }
+}
+
+function createRoomInstance(hostName, hostAvatar, isPublic = true) {
+  let code = randomRoomCode();
+  while (rooms.has(code)) code = randomRoomCode();
+
+  const room = new UnoRoom(code, hostName, hostAvatar, isPublic, (evt) => {
+    if (evt.type === 'state') {
+      broadcastRoomState(room);
+      broadcastLobbyList();
+    } else if (evt.type === 'fx') {
+      if (evt.includeState) {
+        broadcastRoomState(room, evt.fx);
+        broadcastLobbyList();
+      } else {
+        broadcastRoomFxOnly(room, evt.fx);
+      }
+    }
+  });
+  rooms.set(code, room);
+  return room;
+}
+
+function detachSocketFromRoom(ws, removeFromGame = false) {
+  const meta = socketsByClient.get(ws);
+  if (!meta || !meta.roomCode) return;
+
+  const code = meta.roomCode;
+  const room = rooms.get(code);
+  const set = roomSockets.get(code);
+  if (set) {
+    set.delete(ws);
+    if (set.size === 0) roomSockets.delete(code);
+  }
+
+  if (room) {
+    if (removeFromGame) {
+      const res = room.removePlayer(meta.playerId);
+      if (res.empty) {
+        rooms.delete(code);
+      } else {
+        broadcastRoomState(room, [
+          { type: 'system', text: `${res.removed.name} left the room.` }
+        ]);
+      }
+    } else {
+      const p = room.getPlayer(meta.playerId);
+      if (p) {
+        p.connected = false;
+        broadcastRoomState(room);
+      }
+    }
+  }
+
+  meta.roomCode = null;
+  meta.playerId = null;
+  meta.token = null;
+  broadcastLobbyList();
+}
+
+// REST helpers
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, rooms: rooms.size, uptime: process.uptime() });
+});
+
+app.get('/api/rooms', (_req, res) => {
+  res.json({ rooms: getOpenRoomsList() });
+});
+
+// SPA fallback
+app.use((req, res, next) => {
+  if (req.method === 'GET' && !req.path.startsWith('/api/')) {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+    return;
+  }
+  next();
+});
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+wss.on('connection', (ws) => {
+  ws.isAlive = true;
+  socketsByClient.set(ws, { roomCode: null, playerId: null, token: null });
+  safeSend(ws, { type: 'rooms', rooms: getOpenRoomsList() });
+
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      safeSend(ws, { type: 'error', message: 'Invalid message format.' });
+      return;
+    }
+
+    const meta = socketsByClient.get(ws);
+    if (!meta) return;
+
+    switch (msg.type) {
+      case 'list_rooms': {
+        safeSend(ws, { type: 'rooms', rooms: getOpenRoomsList() });
+        break;
+      }
+
+      case 'create_room': {
+        detachSocketFromRoom(ws, true);
+        const room = createRoomInstance(msg.name, msg.avatar, msg.isPublic !== false);
+        const host = room.players[0];
+
+        meta.roomCode = room.code;
+        meta.playerId = host.id;
+        meta.token = host.token;
+        getRoomSockets(room.code).add(ws);
+
+        safeSend(ws, {
+          type: 'joined',
+          roomCode: room.code,
+          playerId: host.id,
+          token: host.token,
+          state: room.getStateForPlayer(host.id)
+        });
+        broadcastLobbyList();
+        break;
+      }
+
+      case 'join_room': {
+        const code = String(msg.code || '').trim().toUpperCase();
+        const room = rooms.get(code);
+        if (!room) {
+          safeSend(ws, { type: 'error', message: `Room "${code}" not found.` });
+          break;
+        }
+
+        // Check reconnect by token first
+        if (msg.token) {
+          const existing = room.getPlayerByToken(msg.token);
+          if (existing) {
+            detachSocketFromRoom(ws, false);
+            existing.connected = true;
+            meta.roomCode = room.code;
+            meta.playerId = existing.id;
+            meta.token = existing.token;
+            getRoomSockets(room.code).add(ws);
+
+            safeSend(ws, {
+              type: 'joined',
+              roomCode: room.code,
+              playerId: existing.id,
+              token: existing.token,
+              reconnected: true,
+              state: room.getStateForPlayer(existing.id)
+            });
+            broadcastRoomState(room);
+            break;
+          }
+        }
+
+        const res = room.addPlayer(msg.name, msg.avatar, false);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+          break;
+        }
+
+        detachSocketFromRoom(ws, true);
+        meta.roomCode = room.code;
+        meta.playerId = res.player.id;
+        meta.token = res.player.token;
+        getRoomSockets(room.code).add(ws);
+
+        safeSend(ws, {
+          type: 'joined',
+          roomCode: room.code,
+          playerId: res.player.id,
+          token: res.player.token,
+          state: room.getStateForPlayer(res.player.id)
+        });
+        broadcastRoomState(room, [
+          { type: 'player_join', playerId: res.player.id, name: res.player.name }
+        ]);
+        broadcastLobbyList();
+        break;
+      }
+
+      case 'reconnect': {
+        const code = String(msg.code || '').trim().toUpperCase();
+        const room = rooms.get(code);
+        if (!room || !msg.token) {
+          safeSend(ws, { type: 'reconnect_failed' });
+          break;
+        }
+        const player = room.getPlayerByToken(msg.token);
+        if (!player) {
+          safeSend(ws, { type: 'reconnect_failed' });
+          break;
+        }
+
+        player.connected = true;
+        meta.roomCode = room.code;
+        meta.playerId = player.id;
+        meta.token = player.token;
+        getRoomSockets(room.code).add(ws);
+
+        safeSend(ws, {
+          type: 'joined',
+          roomCode: room.code,
+          playerId: player.id,
+          token: player.token,
+          reconnected: true,
+          state: room.getStateForPlayer(player.id)
+        });
+        broadcastRoomState(room);
+        break;
+      }
+
+      case 'leave_room': {
+        detachSocketFromRoom(ws, true);
+        safeSend(ws, { type: 'left' });
+        safeSend(ws, { type: 'rooms', rooms: getOpenRoomsList() });
+        break;
+      }
+
+      case 'add_bot': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        if (meta.playerId !== room.hostId) {
+          safeSend(ws, { type: 'error', message: 'Only the host can add bots.' });
+          break;
+        }
+        const res = room.addPlayer('', null, true);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+          break;
+        }
+        broadcastRoomState(room, [
+          { type: 'player_join', playerId: res.player.id, name: res.player.name }
+        ]);
+        broadcastLobbyList();
+        break;
+      }
+
+      case 'kick_player': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        if (meta.playerId !== room.hostId) {
+          safeSend(ws, { type: 'error', message: 'Only the host can remove players.' });
+          break;
+        }
+        if (room.phase !== 'lobby') {
+          safeSend(ws, { type: 'error', message: 'Cannot kick players during a game.' });
+          break;
+        }
+        const targetId = msg.targetId;
+        if (targetId === meta.playerId) break;
+
+        // Notify kicked socket if human
+        const set = roomSockets.get(room.code);
+        if (set) {
+          for (const client of set) {
+            const cm = socketsByClient.get(client);
+            if (cm && cm.playerId === targetId) {
+              safeSend(client, { type: 'kicked', message: 'You were removed from the room by the host.' });
+              set.delete(client);
+              cm.roomCode = null;
+              cm.playerId = null;
+              cm.token = null;
+            }
+          }
+        }
+
+        const res = room.removePlayer(targetId);
+        if (!res.empty) {
+          broadcastRoomState(room);
+        }
+        broadcastLobbyList();
+        break;
+      }
+
+      case 'update_settings': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.updateSettings(meta.playerId, msg.settings || {});
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+          break;
+        }
+        broadcastRoomState(room);
+        broadcastLobbyList();
+        break;
+      }
+
+      case 'start_game': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.startGame(meta.playerId);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
+      case 'return_lobby': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.returnToLobby(meta.playerId);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
+      case 'play_card': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.playCard(meta.playerId, msg.cardUid, msg.chosenColor);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
+      case 'draw_card': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.drawAction(meta.playerId);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
+      case 'pass_turn': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.passTurn(meta.playerId);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
+      case 'call_uno': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.callUno(meta.playerId);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
+      case 'catch_uno': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.catchUno(meta.playerId, msg.targetId);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
+      case 'emote': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        room.sendEmote(meta.playerId, msg.emote);
+        break;
+      }
+
+      default:
+        break;
+    }
+  });
+
+  ws.on('close', () => {
+    detachSocketFromRoom(ws, false); // keep seat alive for reconnect!
+    socketsByClient.delete(ws);
+  });
+});
+
+// Keep-alive ping & stale room cleanup
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  }
+
+  const now = Date.now();
+  for (const [code, room] of rooms.entries()) {
+    const activeSockets = roomSockets.get(code);
+    const hasConnectedSockets = activeSockets && activeSockets.size > 0;
+    const idleMs = now - room.updatedAt;
+    if ((!hasConnectedSockets && idleMs > 10 * 60 * 1000) || idleMs > 3 * 60 * 60 * 1000) {
+      room.clearAllTimers();
+      rooms.delete(code);
+      roomSockets.delete(code);
+    }
+  }
+}, 25000);
+
+wss.on('close', () => clearInterval(heartbeat));
+
+server.listen(PORT, HOST, () => {
+  console.log(`UNO Royale server running at http://localhost:${PORT}`);
+});

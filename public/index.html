@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>UNO Royale — 5-Player Online Card Lounge</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d3b33'/%3E%3Crect x='14' y='8' width='36' height='48' rx='6' fill='%23f8f5ec'/%3E%3Crect x='18' y='12' width='28' height='40' rx='4' fill='%23e0332d'/%3E%3Cellipse cx='32' cy='32' rx='12' ry='17' transform='rotate(-22 32 32)' fill='%23f6b51e'/%3E%3Ctext x='32' y='37' text-anchor='middle' font-family='sans-serif' font-weight='900' font-style='italic' font-size='13' fill='%231b0b0b'%3EUNO%3C/text%3E%3C/svg%3E" />
+  <meta name="description" content="Play UNO Royale online with up to 5 players. Create private or public rooms, join with a code, enjoy tactile card animations, and crisp Web Audio sound effects." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Outfit:wght@400;500;600;700;800&family=Rubik:ital,wght@0,700;0,800;0,900;1,900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell" data-active-color="emerald">
+    <!-- Ambient Table Spotlight & Subtle Texture -->
+    <div class="ambient-layer" aria-hidden="true">
+      <div class="ambient-glow"></div>
+      <div class="felt-grain"></div>
+    </div>
+
+    <!-- Global Sound & Connection Floating Mini Controls (Home / Lobby) -->
+    <div class="floating-utils" id="floating-utils">
+      <span class="conn-dot" id="conn-dot" title="Connected"></span>
+      <button type="button" class="icon-btn" id="btn-mute-global" aria-label="Toggle sound" title="Toggle Sound"></button>
+      <button type="button" class="icon-btn" id="btn-rules-global" aria-label="Rules" title="Rules">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      </button>
+    </div>
+
+    <!-- ==================== VIEW 1: HOME LOUNGE ==================== -->
+    <main id="view-home" class="view is-active">
+      <div class="home-layout">
+        <section class="home-hero">
+          <div class="hero-fan" id="hero-fan" aria-hidden="true"></div>
+          <div class="brand-lockup">
+            <h1 class="brand-title">UNO <span class="brand-accent">ROYALE</span></h1>
+            <div class="brand-rule"></div>
+            <p class="brand-subtitle">Five-seat multiplayer card lounge. Create a private table, invite friends with a code, or add smart bots for instant play.</p>
+          </div>
+        </section>
+
+        <section class="home-panel glass-walnut">
+          <div class="field-group">
+            <label for="input-player-name" class="field-label">Your Name</label>
+            <input id="input-player-name" type="text" maxlength="18" autocomplete="nickname" placeholder="Enter display name" class="text-input" />
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Seat Emblem</span>
+            <div class="avatar-picker" id="avatar-picker" role="radiogroup" aria-label="Choose your seat emblem"></div>
+          </div>
+
+          <div class="home-actions">
+            <div class="create-row">
+              <button type="button" class="btn btn-primary btn-lg" id="btn-create-room">
+                <span>Create Room</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </button>
+              <button type="button" class="visibility-toggle" id="btn-toggle-public" aria-pressed="true" title="Toggle public or private room">
+                <span class="vis-dot"></span>
+                <span id="vis-label">Public</span>
+              </button>
+            </div>
+
+            <div class="divider-label"><span>or join with code</span></div>
+
+            <form id="form-join-code" class="join-row" novalidate>
+              <input id="input-room-code" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ROOM CODE" class="text-input code-input" aria-label="6-character room code" />
+              <button type="submit" class="btn btn-secondary btn-lg" id="btn-join-room">Join</button>
+            </form>
+          </div>
+
+          <div class="open-rooms-section">
+            <div class="open-rooms-header">
+              <span class="field-label">Open Tables</span>
+              <button type="button" class="link-btn" id="btn-refresh-rooms">Refresh</button>
+            </div>
+            <div id="open-rooms-list" class="open-rooms-list">
+              <div class="empty-rooms">No open tables yet — create one to start a 5-player match.</div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 2: ROOM LOBBY ==================== -->
+    <main id="view-lobby" class="view">
+      <div class="lobby-container">
+        <header class="lobby-topbar">
+          <button type="button" class="btn btn-ghost" id="btn-lobby-leave">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>Leave</span>
+          </button>
+
+          <div class="room-code-banner">
+            <span class="code-caption">Room Code</span>
+            <button type="button" class="code-chip" id="btn-copy-code" title="Copy room code">
+              <span id="lobby-room-code">------</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-invite">Copy Invite Link</button>
+          </div>
+
+          <div class="seat-counter-chip" id="lobby-seat-count">1 / 5</div>
+        </header>
+
+        <section class="lobby-felt-stage">
+          <div class="lobby-rail">
+            <div class="lobby-felt">
+              <div class="lobby-center-emblem">
+                <span class="emblem-title">TABLE LOUNGE</span>
+                <span class="emblem-sub" id="lobby-status-text">Waiting for players to take their seats</span>
+              </div>
+              <div class="lobby-seats" id="lobby-seats"></div>
+            </div>
+          </div>
+        </section>
+
+        <footer class="lobby-controls glass-walnut">
+          <div class="rules-toggles" id="lobby-rules-toggles">
+            <button type="button" class="rule-pill" id="toggle-stacking" aria-pressed="true">
+              <span class="pill-indicator"></span>
+              <span>Stack +2 / +4</span>
+            </button>
+            <button type="button" class="rule-pill" id="toggle-draw-until" aria-pressed="false">
+              <span class="pill-indicator"></span>
+              <span>Draw Until Playable</span>
+            </button>
+            <button type="button" class="rule-pill" id="toggle-timer" title="Cycle turn timer">
+              <span class="pill-indicator active"></span>
+              <span id="label-timer">25s Turn Timer</span>
+            </button>
+            <button type="button" class="rule-pill" id="toggle-lobby-public" aria-pressed="true">
+              <span class="pill-indicator"></span>
+              <span id="label-lobby-public">Public Table</span>
+            </button>
+          </div>
+
+          <div class="lobby-cta-group">
+            <button type="button" class="btn btn-secondary" id="btn-fill-bots">Fill with Bots</button>
+            <button type="button" class="btn btn-primary btn-lg" id="btn-start-game">Start Match</button>
+          </div>
+        </footer>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 3: LIVE GAME TABLE ==================== -->
+    <main id="view-game" class="view">
+      <header class="game-hud">
+        <div class="hud-left">
+          <button type="button" class="hud-chip code-hud" id="btn-hud-copy-code" title="Copy room code">
+            <span class="chip-label">ROOM</span>
+            <span class="chip-mono" id="hud-room-code">------</span>
+          </button>
+          <div class="hud-chip">
+            <span class="chip-label">ROUND</span>
+            <span class="chip-val" id="hud-round">1</span>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div class="action-ticker" id="action-ticker">Match ready</div>
+        </div>
+
+        <div class="hud-right">
+          <button type="button" class="icon-btn" id="btn-emote-toggle" aria-label="Send reaction" title="Reactions">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-mute-game" aria-label="Toggle sound" title="Toggle Sound"></button>
+          <button type="button" class="icon-btn" id="btn-rules-game" aria-label="Rules" title="Rules">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </button>
+          <button type="button" class="icon-btn danger-hover" id="btn-game-leave" aria-label="Leave table" title="Leave Table">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Quick Emote Popover -->
+      <div class="emote-popover hidden" id="emote-popover" role="menu">
+        <button type="button" class="emote-btn" data-emote="🔥">🔥</button>
+        <button type="button" class="emote-btn" data-emote="😱">😱</button>
+        <button type="button" class="emote-btn" data-emote="😂">😂</button>
+        <button type="button" class="emote-btn" data-emote="👏">👏</button>
+        <button type="button" class="emote-btn" data-emote="💀">💀</button>
+        <button type="button" class="emote-btn emote-word" data-emote="NICE!">NICE!</button>
+        <button type="button" class="emote-btn emote-word" data-emote="GG!">GG!</button>
+        <button type="button" class="emote-btn emote-word" data-emote="HURRY!">HURRY!</button>
+      </div>
+
+      <!-- The Elliptical Card Table -->
+      <div class="table-stage" id="table-stage">
+        <div class="table-rail">
+          <div class="table-felt" id="table-felt">
+            <div class="table-inlay-ring"></div>
+            <div class="color-wave" id="color-wave" aria-hidden="true"></div>
+
+            <!-- Opponents (up to 4 other seats) -->
+            <div class="opponents-layer" id="opponents-layer"></div>
+
+            <!-- Center Arena: Direction Orbit + Draw Deck + Discard Pile -->
+            <div class="center-arena" id="center-arena">
+              <div class="direction-orbit" id="direction-orbit" data-dir="1" aria-hidden="true">
+                <svg viewBox="0 0 360 220" class="orbit-svg">
+                  <ellipse cx="180" cy="110" rx="166" ry="96" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="10 14" />
+                  <polygon class="orbit-arrow a1" points="180,6 196,14 180,22" fill="currentColor" />
+                  <polygon class="orbit-arrow a2" points="180,198 164,206 180,214" fill="currentColor" />
+                </svg>
+              </div>
+
+              <div class="piles-row">
+                <button type="button" class="deck-anchor" id="btn-draw-pile" aria-label="Draw card">
+                  <div class="deck-stack" id="deck-stack">
+                    <span class="deck-layer dl-3"></span>
+                    <span class="deck-layer dl-2"></span>
+                    <span class="deck-layer dl-1"></span>
+                    <div class="deck-top" id="deck-top"></div>
+                  </div>
+                  <span class="deck-count-pill" id="deck-count">108</span>
+                  <span class="deck-cta-pill" id="deck-cta">DRAW</span>
+                </button>
+
+                <div class="discard-anchor" id="discard-anchor">
+                  <div class="discard-underlay" id="discard-underlay"></div>
+                  <div class="discard-top" id="discard-top"></div>
+                  <div class="active-color-badge" id="active-color-badge">
+                    <span class="acb-gem"></span>
+                    <span class="acb-name" id="active-color-name">RED</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pending-draw-banner hidden" id="pending-draw-banner">
+                <span class="pdb-value" id="pdb-value">+2</span>
+                <span class="pdb-label">STACK OR DRAW</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Player Dock (Seat 0: You) -->
+      <section class="player-dock" id="player-dock">
+        <div class="dock-left-controls">
+          <div class="self-badge" id="self-badge">
+            <div class="seat-avatar-wrap" id="self-avatar-wrap">
+              <svg class="timer-ring" viewBox="0 0 60 60"><circle class="tr-bg" cx="30" cy="30" r="27"/><circle class="tr-fg" id="self-timer-fg" cx="30" cy="30" r="27"/></svg>
+              <div class="seat-avatar" id="self-avatar"></div>
+            </div>
+            <div class="self-meta">
+              <span class="self-name" id="self-name">You</span>
+              <span class="self-turn-hint" id="self-turn-hint">Waiting...</span>
+            </div>
+          </div>
+          <div class="self-mini-tools">
+            <button type="button" class="mini-pill-btn" id="btn-sort-hand" title="Sort your cards by color">Sort</button>
+          </div>
+        </div>
+
+        <div class="hand-tray" id="hand-tray" aria-label="Your cards"></div>
+
+        <div class="dock-right-controls">
+          <button type="button" class="btn btn-pass hidden" id="btn-pass-turn">Keep &amp; Pass</button>
+          <button type="button" class="btn-uno" id="btn-call-uno" aria-label="Call UNO">
+            <span class="uno-btn-ring"></span>
+            <span class="uno-btn-text">UNO!</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== OVERLAYS & MODALS ==================== -->
+
+    <!-- Wild Color Picker -->
+    <div class="modal-backdrop hidden" id="modal-wild" role="dialog" aria-modal="true" aria-label="Choose Wild color">
+      <div class="wild-picker-card">
+        <h2 class="wild-title">Choose Color</h2>
+        <div class="wild-grid">
+          <button type="button" class="wild-quad wq-red" data-pick-color="red" aria-label="Red"><span>Red</span></button>
+          <button type="button" class="wild-quad wq-yellow" data-pick-color="yellow" aria-label="Yellow"><span>Yellow</span></button>
+          <button type="button" class="wild-quad wq-green" data-pick-color="green" aria-label="Green"><span>Green</span></button>
+          <button type="button" class="wild-quad wq-blue" data-pick-color="blue" aria-label="Blue"><span>Blue</span></button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-wild">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Victory / Round Summary Modal -->
+    <div class="modal-backdrop hidden" id="modal-results" role="dialog" aria-modal="true" aria-label="Round results">
+      <div class="results-card glass-walnut">
+        <div class="results-crown" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 17l-1-9 5.5 4.2L12 5l4.5 7.2L22 8l-1 9H3zm0 2h18v2H3v-2z"/></svg>
+        </div>
+        <p class="results-kicker" id="results-kicker">ROUND 1 COMPLETE</p>
+        <h2 class="results-winner" id="results-winner">Winner!</h2>
+        <p class="results-points" id="results-points">+120 points awarded</p>
+
+        <div class="leaderboard" id="results-leaderboard"></div>
+
+        <div class="results-actions">
+          <button type="button" class="btn btn-secondary" id="btn-results-lobby">Back to Lounge</button>
+          <button type="button" class="btn btn-primary btn-lg" id="btn-results-rematch">Play Next Round</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Rules Modal -->
+    <div class="modal-backdrop hidden" id="modal-rules" role="dialog" aria-modal="true" aria-label="How to play UNO Royale">
+      <div class="rules-modal glass-walnut">
+        <div class="rules-header">
+          <h2>How to Play</h2>
+          <button type="button" class="icon-btn" id="btn-close-rules" aria-label="Close rules">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="rules-body">
+          <div class="rule-item"><strong>Match Color or Symbol:</strong> Play a card matching the top discard color, number, or symbol — or drop a Wild anytime.</div>
+          <div class="rule-item"><strong>5-Player Action Cards:</strong> <em>Skip</em> jumps the next seat. <em>Reverse</em> flips play direction around the table. <em>+2</em> and <em>Wild +4</em> penalize or stack when enabled.</div>
+          <div class="rule-item"><strong>Stacking (+2 / +4):</strong> When active, counter an incoming +2 with another +2 or Wild +4, passing the growing penalty to the next player.</div>
+          <div class="rule-item"><strong>Shout UNO!</strong> Hit the glowing <em>UNO!</em> button when down to 1 or 2 cards (shortcut: <code>U</code>). Forget to call it and opponents can tap <em>CATCH!</em> to make you draw 2 cards.</div>
+          <div class="rule-item"><strong>Shortcuts:</strong> <code>Space</code> draws a card, <code>U</code> shouts UNO, <code>Esc</code> closes popups.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FX Layer: Flying cards, stamps, emotes -->
+    <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+
+    <!-- Confetti Canvas -->
+    <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  </div>
+
+  <script src="/js/audio.js"></script>
+  <script src="/js/cards.js"></script>
+  <script src="/js/confetti.js"></script>
+  <script src="/js/network.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

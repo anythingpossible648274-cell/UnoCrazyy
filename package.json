@@ -1,0 +1,19 @@
+{
+  "name": "uno-royale",
+  "version": "1.0.0",
+  "description": "UNO Royale — Premium 5-player online multiplayer UNO game with rooms, animations, and Web Audio sound effects.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": ["uno", "card-game", "multiplayer", "websocket", "game"],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.1.0",
+    "ws": "^8.18.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
