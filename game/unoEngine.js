@@ -1,11 +1,17 @@
 'use strict';
 
-const COLORS = ['red', 'yellow', 'green', 'blue'];
-const VALUES_TWO = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse', 'draw2'];
+const LIGHT_COLORS = ['red', 'yellow', 'green', 'blue'];
+const DARK_COLORS = ['pink', 'teal', 'purple', 'orange'];
+const CLASSIC_VALUES_TWO = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse', 'draw2'];
+const FLIP_LIGHT_VALUES_TWO = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse', 'draw1', 'flip'];
+const FLIP_DARK_VALUES_TWO = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip_all', 'reverse', 'draw5', 'flip'];
+const LIAR_NUMBERS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const GAME_MODES = ['classic', 'flip', 'liar'];
+
 const MAX_PLAYERS = 5;
 const MIN_PLAYERS = 2;
 const INITIAL_HAND_SIZE = 7;
-const TURN_DURATION_MS = 25000;
+const LIAR_HAND_SIZE = 8;
 
 const BOT_NAMES = ['Nova', 'Atlas', 'Vesper', 'Kai', 'Soren', 'Lyra', 'Orion', 'Mila'];
 const SEAT_ACCENTS = ['#e05a47', '#eab308', '#34d399', '#38bdf8', '#f472b6'];
@@ -25,12 +31,21 @@ function randomId(prefix = 'p') {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
 }
 
-function createDeck() {
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function createClassicDeck() {
   const deck = [];
   let seq = 1;
-  for (const color of COLORS) {
+  for (const color of LIGHT_COLORS) {
     deck.push({ uid: `c${seq++}`, color, value: '0' });
-    for (const value of VALUES_TWO) {
+    for (const value of CLASSIC_VALUES_TWO) {
       deck.push({ uid: `c${seq++}`, color, value });
       deck.push({ uid: `c${seq++}`, color, value });
     }
@@ -42,42 +57,126 @@ function createDeck() {
   return shuffle(deck);
 }
 
-function shuffle(arr) {
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+function createFlipDeck() {
+  // 112 double-sided cards: Light Side & Dark Side shuffled independently and paired
+  const lightFaces = [];
+  for (const color of LIGHT_COLORS) {
+    for (const value of FLIP_LIGHT_VALUES_TWO) {
+      lightFaces.push({ color, value });
+      lightFaces.push({ color, value });
+    }
   }
-  return a;
+  for (let i = 0; i < 4; i++) {
+    lightFaces.push({ color: 'wild', value: 'wild' });
+    lightFaces.push({ color: 'wild', value: 'wild2' });
+  }
+
+  const darkFaces = [];
+  for (const color of DARK_COLORS) {
+    for (const value of FLIP_DARK_VALUES_TWO) {
+      darkFaces.push({ color, value });
+      darkFaces.push({ color, value });
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    darkFaces.push({ color: 'wild', value: 'wild' });
+    darkFaces.push({ color: 'wild', value: 'wild_color' });
+  }
+
+  const shuffledLight = shuffle(lightFaces);
+  const shuffledDark = shuffle(darkFaces);
+  const deck = shuffledLight.map((light, i) => ({
+    uid: `f${i + 1}`,
+    light,
+    dark: shuffledDark[i]
+  }));
+  return shuffle(deck);
 }
 
-function cardPoints(card) {
+function createLiarDeck() {
+  // 80 clean number cards: 4 colors x 2 copies each of 0-9
+  const deck = [];
+  let seq = 1;
+  for (const color of LIGHT_COLORS) {
+    for (const value of LIAR_NUMBERS) {
+      deck.push({ uid: `l${seq++}`, color, value });
+      deck.push({ uid: `l${seq++}`, color, value });
+    }
+  }
+  return shuffle(deck);
+}
+
+function projectCard(card, side = 'light', mode = 'classic') {
+  if (!card) return null;
+  if (mode === 'flip' && card.light && card.dark) {
+    const face = side === 'dark' ? card.dark : card.light;
+    return { uid: card.uid, color: face.color, value: face.value, side };
+  }
+  return { uid: card.uid, color: card.color, value: card.value, side: 'light' };
+}
+
+function cardPoints(card, mode = 'classic', side = 'light') {
   if (!card) return 0;
-  if (card.value === 'wild' || card.value === 'wild4') return 50;
-  if (card.value === 'skip' || card.value === 'reverse' || card.value === 'draw2') return 20;
-  return parseInt(card.value, 10) || 0;
+  const view = projectCard(card, side, mode);
+  if (mode === 'liar') {
+    return parseInt(view.value, 10) || 1;
+  }
+  if (mode === 'flip') {
+    switch (view.value) {
+      case 'wild_color': return 60;
+      case 'wild2': return 50;
+      case 'wild': return 40;
+      case 'skip_all': return 30;
+      case 'draw5':
+      case 'reverse':
+      case 'skip':
+      case 'flip': return 20;
+      case 'draw1': return 10;
+      default: return parseInt(view.value, 10) || 0;
+    }
+  }
+  if (view.value === 'wild' || view.value === 'wild4') return 50;
+  if (view.value === 'skip' || view.value === 'reverse' || view.value === 'draw2') return 20;
+  return parseInt(view.value, 10) || 0;
 }
 
-function isWild(card) {
-  return card.color === 'wild' || card.value === 'wild' || card.value === 'wild4';
+function isWild(face) {
+  if (!face) return false;
+  return face.color === 'wild' || face.value === 'wild' || face.value === 'wild4' || face.value === 'wild2' || face.value === 'wild_color';
 }
 
-function isValidPlay(card, topCard, currentColor, pendingDraw, pendingDrawType, settings) {
+function getActiveColors(mode, side) {
+  if (mode === 'flip' && side === 'dark') return DARK_COLORS;
+  return LIGHT_COLORS;
+}
+
+function isValidPlay(card, topCard, currentColor, pendingDraw, pendingDrawType, settings, mode = 'classic', side = 'light') {
   if (!card || !topCard) return false;
+  const face = projectCard(card, side, mode);
+  const topFace = projectCard(topCard, side, mode);
 
   if (pendingDraw > 0 && settings.stacking) {
+    if (pendingDrawType === 'draw1') {
+      return ['draw1', 'draw2', 'wild2', 'wild4'].includes(face.value);
+    }
     if (pendingDrawType === 'draw2') {
-      return card.value === 'draw2' || card.value === 'wild4';
+      return face.value === 'draw2' || face.value === 'wild4' || face.value === 'wild2';
+    }
+    if (pendingDrawType === 'wild2') {
+      return face.value === 'wild2' || face.value === 'draw1';
     }
     if (pendingDrawType === 'wild4') {
-      return card.value === 'wild4';
+      return face.value === 'wild4';
+    }
+    if (pendingDrawType === 'draw5') {
+      return face.value === 'draw5';
     }
     return false;
   }
 
-  if (isWild(card)) return true;
-  if (card.color === currentColor) return true;
-  if (card.value === topCard.value) return true;
+  if (isWild(face)) return true;
+  if (face.color === currentColor) return true;
+  if (face.value === topFace.value) return true;
   return false;
 }
 
@@ -90,6 +189,7 @@ class UnoRoom {
     this.updatedAt = Date.now();
 
     this.settings = {
+      mode: 'classic', // 'classic' | 'flip' | 'liar'
       stacking: true,
       drawUntilPlayable: false,
       turnTimerSec: 25
@@ -99,14 +199,30 @@ class UnoRoom {
     this.players = [];
     this.hostId = null;
 
+    // Classic & Flip state
+    this.side = 'light'; // 'light' | 'dark'
     this.drawPile = [];
     this.discardPile = [];
     this.currentColor = 'red';
     this.turnIndex = 0;
-    this.direction = 1; // 1 = clockwise, -1 = counter-clockwise
+    this.direction = 1;
     this.pendingDraw = 0;
-    this.pendingDrawType = null; // 'draw2' | 'wild4' | null
+    this.pendingDrawType = null;
     this.drawnCardUid = null;
+
+    // Liar mode state
+    this.liarSubPhase = 'play'; // 'play' | 'vote' | 'reveal'
+    this.liarTablePile = []; // all face-down cards accumulated on table
+    this.liarActiveClaim = null; // '0'..'9'
+    this.liarMustChooseClaim = false;
+    this.liarLastThrow = null; // { playerId, playerName, cards: [], claim, count }
+    this.liarVotes = {}; // playerId -> 'skip'
+    this.liarVoteDeadline = null;
+    this.liarRevealData = null;
+    this.liarRevealTimer = null;
+    this.liarVoteTimer = null;
+    this.liarBotVoteTimers = [];
+
     this.turnDeadline = null;
     this.roundNumber = 0;
     this.winnerId = null;
@@ -141,6 +257,16 @@ class UnoRoom {
       clearTimeout(this.autoPassTimer);
       this.autoPassTimer = null;
     }
+    if (this.liarRevealTimer) {
+      clearTimeout(this.liarRevealTimer);
+      this.liarRevealTimer = null;
+    }
+    if (this.liarVoteTimer) {
+      clearTimeout(this.liarVoteTimer);
+      this.liarVoteTimer = null;
+    }
+    for (const t of this.liarBotVoteTimers) clearTimeout(t);
+    this.liarBotVoteTimers = [];
     for (const t of this.botUnoTimers.values()) clearTimeout(t);
     this.botUnoTimers.clear();
     for (const t of this.botCatchTimers.values()) clearTimeout(t);
@@ -252,8 +378,7 @@ class UnoRoom {
     }
 
     if (this.phase === 'playing') {
-      // Return removed player's cards back into draw pile
-      if (removed.hand.length > 0) {
+      if (removed.hand.length > 0 && this.settings.mode !== 'liar') {
         this.drawPile.push(...removed.hand);
         this.drawPile = shuffle(this.drawPile);
       }
@@ -263,17 +388,30 @@ class UnoRoom {
         this.phase = 'lobby';
         this.discardPile = [];
         this.drawPile = [];
+        this.liarTablePile = [];
         this.pendingDraw = 0;
         this.pendingDrawType = null;
         this.drawnCardUid = null;
         this.lastActionText = `${removed.name} left — returning to lobby.`;
       } else {
-        if (idx < this.turnIndex) {
-          this.turnIndex--;
-        }
+        if (idx < this.turnIndex) this.turnIndex--;
         this.turnIndex = ((this.turnIndex % this.players.length) + this.players.length) % this.players.length;
         this.lastActionText = `${removed.name} left the table.`;
-        this.scheduleTurnSideEffects();
+        if (this.settings.mode === 'liar') {
+          if (this.liarSubPhase === 'vote' && this.liarLastThrow && this.liarLastThrow.playerId === removed.id) {
+            this.liarSubPhase = 'play';
+            this.liarMustChooseClaim = true;
+            this.liarLastThrow = null;
+            this.liarVotes = {};
+            this.scheduleLiarTurn();
+          } else if (this.liarSubPhase === 'vote') {
+            this.checkLiarAllSkipped();
+          } else if (this.liarSubPhase === 'play') {
+            this.scheduleLiarTurn();
+          }
+        } else {
+          this.scheduleTurnSideEffects();
+        }
       }
     }
 
@@ -289,6 +427,9 @@ class UnoRoom {
       return { error: 'Cannot change settings mid-game.' };
     }
 
+    if (typeof nextSettings.mode === 'string' && GAME_MODES.includes(nextSettings.mode)) {
+      this.settings.mode = nextSettings.mode;
+    }
     if (typeof nextSettings.stacking === 'boolean') {
       this.settings.stacking = nextSettings.stacking;
     }
@@ -310,12 +451,7 @@ class UnoRoom {
     if (this.discardPile.length <= 1) return;
 
     const top = this.discardPile.pop();
-    const recycled = this.discardPile.map((c) => {
-      if (c.value === 'wild' || c.value === 'wild4') {
-        return { uid: c.uid, color: 'wild', value: c.value };
-      }
-      return c;
-    });
+    const recycled = this.discardPile;
     this.discardPile = [top];
     this.drawPile.push(...shuffle(recycled));
   }
@@ -350,16 +486,22 @@ class UnoRoom {
     this.pendingDrawType = null;
     this.drawnCardUid = null;
     this.direction = 1;
+    this.side = 'light';
     this.turnSeq = 0;
-
-    this.drawPile = createDeck();
-    this.discardPile = [];
 
     for (const p of this.players) {
       p.hand = [];
       p.calledUno = false;
       p.caughtUno = false;
     }
+
+    if (this.settings.mode === 'liar') {
+      this.startLiarRound();
+      return { ok: true };
+    }
+
+    this.drawPile = this.settings.mode === 'flip' ? createFlipDeck() : createClassicDeck();
+    this.discardPile = [];
 
     // Round-robin deal
     for (let r = 0; r < INITIAL_HAND_SIZE; r++) {
@@ -368,9 +510,9 @@ class UnoRoom {
       }
     }
 
-    // Opening card (never wild4)
+    // Opening card (never wild4 / wild2 / wild_color)
     let opener = this.drawPile.pop();
-    while (opener.value === 'wild4') {
+    while (['wild4', 'wild2', 'wild_color'].includes(projectCard(opener, this.side, this.settings.mode).value)) {
       this.drawPile.unshift(opener);
       this.drawPile = shuffle(this.drawPile);
       opener = this.drawPile.pop();
@@ -378,32 +520,41 @@ class UnoRoom {
     this.discardPile.push(opener);
 
     this.turnIndex = Math.floor(Math.random() * this.players.length);
-    let openingFx = [];
+    const openerFace = projectCard(opener, this.side, this.settings.mode);
+    const openingFx = [];
 
-    if (opener.value === 'wild') {
-      this.currentColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+    if (isWild(openerFace)) {
+      const colors = getActiveColors(this.settings.mode, this.side);
+      this.currentColor = colors[Math.floor(Math.random() * colors.length)];
       this.lastActionText = `Opening Wild! Color starts on ${this.currentColor.toUpperCase()}.`;
       openingFx.push({ type: 'wild_color', color: this.currentColor });
+    } else if (openerFace.value === 'flip') {
+      this.side = 'dark';
+      const newTop = projectCard(opener, this.side, this.settings.mode);
+      this.currentColor = isWild(newTop) ? DARK_COLORS[0] : newTop.color;
+      this.lastActionText = `Opening Flip! Welcome to the Dark Side!`;
+      openingFx.push({ type: 'flip_side', side: 'dark' });
     } else {
-      this.currentColor = opener.color;
+      this.currentColor = openerFace.color;
       const firstPlayer = this.getCurrentPlayer();
-      if (opener.value === 'reverse') {
+      if (openerFace.value === 'reverse') {
         this.direction = -1;
         this.lastActionText = `Opening Reverse! Counter-clockwise from ${firstPlayer.name}.`;
         openingFx.push({ type: 'reverse' });
-      } else if (opener.value === 'skip') {
+      } else if (openerFace.value === 'skip') {
         this.lastActionText = `Opening Skip! ${firstPlayer.name} is skipped.`;
         openingFx.push({ type: 'skip', targetId: firstPlayer.id });
         this.advanceTurnIndex(1);
-      } else if (opener.value === 'draw2') {
+      } else if (openerFace.value === 'draw2' || openerFace.value === 'draw1') {
+        const amt = openerFace.value === 'draw1' ? 1 : 2;
         if (this.settings.stacking) {
-          this.pendingDraw = 2;
-          this.pendingDrawType = 'draw2';
-          this.lastActionText = `Opening +2! ${firstPlayer.name} can stack or draw 2.`;
+          this.pendingDraw = amt;
+          this.pendingDrawType = openerFace.value;
+          this.lastActionText = `Opening +${amt}! ${firstPlayer.name} can stack or draw ${amt}.`;
         } else {
-          const cards = this.drawCardsFromPile(2);
+          const cards = this.drawCardsFromPile(amt);
           firstPlayer.hand.push(...cards);
-          this.lastActionText = `Opening +2! ${firstPlayer.name} draws 2 and is skipped.`;
+          this.lastActionText = `Opening +${amt}! ${firstPlayer.name} draws ${amt} and is skipped.`;
           openingFx.push({ type: 'draw_penalty', targetId: firstPlayer.id, count: cards.length });
           this.advanceTurnIndex(1);
         }
@@ -429,9 +580,17 @@ class UnoRoom {
     this.phase = 'lobby';
     this.drawPile = [];
     this.discardPile = [];
+    this.liarTablePile = [];
+    this.liarActiveClaim = null;
+    this.liarLastThrow = null;
+    this.liarVotes = {};
+    this.liarRevealData = null;
+    this.liarSubPhase = 'play';
+    this.liarMustChooseClaim = false;
     this.pendingDraw = 0;
     this.pendingDrawType = null;
     this.drawnCardUid = null;
+    this.side = 'light';
     this.winnerId = null;
     this.lastActionText = 'Ready for the next round!';
     for (const p of this.players) {
@@ -450,6 +609,39 @@ class UnoRoom {
     this.turnIndex = ((this.turnIndex + this.direction * steps) % n + n) % n;
   }
 
+  // ==================== CLASSIC & FLIP LOGIC ====================
+
+  flipAllCards() {
+    this.side = this.side === 'light' ? 'dark' : 'light';
+    // Flip discard pile so the played Flip card ends on the bottom, exposing opposite side
+    this.discardPile.reverse();
+    this.drawPile.reverse();
+    const top = this.getTopCard();
+    const topFace = projectCard(top, this.side, 'flip');
+    if (topFace && !isWild(topFace)) {
+      this.currentColor = topFace.color;
+    } else if (topFace && isWild(topFace)) {
+      const colors = getActiveColors('flip', this.side);
+      this.currentColor = colors[Math.floor(Math.random() * colors.length)];
+    }
+  }
+
+  drawUntilColor(player, targetColor) {
+    const drawn = [];
+    const maxPull = 14;
+    for (let i = 0; i < maxPull; i++) {
+      const [card] = this.drawCardsFromPile(1);
+      if (!card) break;
+      player.hand.push(card);
+      drawn.push(card);
+      const face = projectCard(card, this.side, this.settings.mode);
+      if (!isWild(face) && face.color === targetColor) {
+        break;
+      }
+    }
+    return drawn;
+  }
+
   scheduleTurnSideEffects() {
     if (this.turnTimer) {
       clearTimeout(this.turnTimer);
@@ -464,7 +656,7 @@ class UnoRoom {
       this.autoPassTimer = null;
     }
 
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.settings.mode === 'liar') return;
 
     this.turnSeq++;
     const current = this.getCurrentPlayer();
@@ -487,7 +679,6 @@ class UnoRoom {
       }, thinkDelay);
     }
 
-    // Check if any player is vulnerable to UNO catch -> bots may catch them!
     this.scheduleBotCatches();
   }
 
@@ -497,7 +688,6 @@ class UnoRoom {
         if (this.botCatchTimers.has(vulnerable.id)) continue;
         const bots = this.players.filter((p) => p.isBot && p.id !== vulnerable.id);
         if (bots.length === 0) continue;
-        // 70% chance a bot notices a forgotten UNO after 2.6 - 4.4s
         if (Math.random() > 0.7) continue;
         const catcher = bots[Math.floor(Math.random() * bots.length)];
         const delay = 2600 + Math.floor(Math.random() * 1800);
@@ -530,13 +720,13 @@ class UnoRoom {
       return;
     }
 
-    // Try to play first valid card if player is AFK, otherwise draw
     const top = this.getTopCard();
     const playable = current.hand.find((c) =>
-      isValidPlay(c, top, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings)
+      isValidPlay(c, top, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings, this.settings.mode, this.side)
     );
     if (playable && !current.connected) {
-      const color = isWild(playable) ? this.chooseBestColorForHand(current.hand) : undefined;
+      const face = projectCard(playable, this.side, this.settings.mode);
+      const color = isWild(face) ? this.chooseBestColorForHand(current.hand) : undefined;
       this.playCard(playerId, playable.uid, color, true);
     } else {
       this.drawAction(playerId, true);
@@ -544,16 +734,19 @@ class UnoRoom {
   }
 
   chooseBestColorForHand(hand) {
-    const counts = { red: 0, yellow: 0, green: 0, blue: 0 };
+    const palette = getActiveColors(this.settings.mode, this.side);
+    const counts = {};
+    for (const col of palette) counts[col] = 0;
     for (const c of hand) {
-      if (COLORS.includes(c.color)) counts[c.color]++;
+      const face = projectCard(c, this.side, this.settings.mode);
+      if (palette.includes(face.color)) counts[face.color]++;
     }
-    let best = COLORS[Math.floor(Math.random() * COLORS.length)];
+    let best = palette[Math.floor(Math.random() * palette.length)];
     let max = -1;
-    for (const color of COLORS) {
-      if (counts[color] > max) {
-        max = counts[color];
-        best = color;
+    for (const col of palette) {
+      if (counts[col] > max) {
+        max = counts[col];
+        best = col;
       }
     }
     return best;
@@ -565,8 +758,9 @@ class UnoRoom {
 
     if (this.drawnCardUid) {
       const drawn = bot.hand.find((c) => c.uid === this.drawnCardUid);
-      if (drawn && isValidPlay(drawn, top, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings)) {
-        const chosenColor = isWild(drawn) ? this.chooseBestColorForHand(bot.hand) : undefined;
+      if (drawn && isValidPlay(drawn, top, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings, this.settings.mode, this.side)) {
+        const face = projectCard(drawn, this.side, this.settings.mode);
+        const chosenColor = isWild(face) ? this.chooseBestColorForHand(bot.hand) : undefined;
         if (bot.hand.length === 2 && Math.random() < 0.84) {
           this.callUno(bot.id);
         }
@@ -578,7 +772,7 @@ class UnoRoom {
     }
 
     const validCards = bot.hand.filter((c) =>
-      isValidPlay(c, top, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings)
+      isValidPlay(c, top, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings, this.settings.mode, this.side)
     );
 
     if (validCards.length === 0) {
@@ -586,39 +780,44 @@ class UnoRoom {
       return;
     }
 
-    // Smart card scoring
     const nextIdx = ((this.turnIndex + this.direction) % this.players.length + this.players.length) % this.players.length;
     const nextPlayer = this.players[nextIdx];
     const nextLow = nextPlayer && nextPlayer.hand.length <= 2;
 
     const scored = validCards.map((c) => {
+      const face = projectCard(c, this.side, this.settings.mode);
       let score = 0;
       if (this.pendingDraw > 0) {
-        // Prefer stacking +2 over +4
-        score += c.value === 'draw2' ? 100 : 80;
-        return { c, score };
+        score += isWild(face) ? 75 : 100;
+        return { c, face, score };
       }
-      if (c.color === this.currentColor && !isWild(c)) score += 12;
-      if (c.value === 'draw2') score += nextLow ? 45 : 22;
-      if (c.value === 'skip') score += nextLow ? 40 : 18;
-      if (c.value === 'reverse') score += nextLow ? 30 : 14;
-      if (!isWild(c)) {
-        const sameColorCount = bot.hand.filter((h) => h.color === c.color).length;
-        score += sameColorCount * 4;
+      if (face.color === this.currentColor && !isWild(face)) score += 12;
+      if (face.value === 'draw5') score += nextLow ? 65 : 40;
+      if (face.value === 'skip_all') score += 48;
+      if (face.value === 'draw2' || face.value === 'draw1') score += nextLow ? 42 : 20;
+      if (face.value === 'skip') score += nextLow ? 38 : 18;
+      if (face.value === 'reverse') score += nextLow ? 30 : 14;
+      if (face.value === 'flip') score += nextLow ? 35 : (this.side === 'light' ? 26 : 12);
+      if (!isWild(face)) {
+        const sameColor = bot.hand.filter((h) => projectCard(h, this.side, this.settings.mode).color === face.color).length;
+        score += sameColor * 4;
       }
-      if (c.value === 'wild') score += bot.hand.length <= 2 ? 25 : -10;
-      if (c.value === 'wild4') score += nextLow ? 35 : (bot.hand.length <= 2 ? 28 : -15);
-      // Slight tie-breaker for higher numbers to shed points
-      const num = parseInt(c.value, 10);
+      if (face.value === 'wild') score += bot.hand.length <= 2 ? 25 : -10;
+      if (face.value === 'wild4' || face.value === 'wild2' || face.value === 'wild_color') {
+        score += nextLow ? 38 : (bot.hand.length <= 2 ? 28 : -12);
+      }
+      const num = parseInt(face.value, 10);
       if (!Number.isNaN(num)) score += num * 0.5;
-      return { c, score };
+      return { c, face, score };
     });
 
     scored.sort((a, b) => b.score - a.score);
     const chosen = scored[0].c;
-    const chosenColor = isWild(chosen) ? this.chooseBestColorForHand(bot.hand.filter((h) => h.uid !== chosen.uid)) : undefined;
+    const chosenFace = scored[0].face;
+    const chosenColor = isWild(chosenFace)
+      ? this.chooseBestColorForHand(bot.hand.filter((h) => h.uid !== chosen.uid))
+      : undefined;
 
-    // 84% chance bot calls UNO smoothly when going down to 1 card
     const willCallUno = bot.hand.length === 2 && Math.random() < 0.84;
     if (willCallUno && Math.random() < 0.55) {
       this.callUno(bot.id);
@@ -638,8 +837,8 @@ class UnoRoom {
   }
 
   playCard(playerId, cardUid, chosenColor, fromTimeout = false) {
-    if (this.phase !== 'playing') {
-      return { error: 'Game is not active.' };
+    if (this.phase !== 'playing' || this.settings.mode === 'liar') {
+      return { error: 'Not available in this mode.' };
     }
     const current = this.getCurrentPlayer();
     if (!current || current.id !== playerId) {
@@ -656,29 +855,26 @@ class UnoRoom {
     }
 
     const card = current.hand[cardIdx];
+    const face = projectCard(card, this.side, this.settings.mode);
     const top = this.getTopCard();
-    if (!isValidPlay(card, top, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings)) {
+    if (!isValidPlay(card, top, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings, this.settings.mode, this.side)) {
       return { error: 'That card cannot be played right now.' };
     }
 
-    if (isWild(card)) {
-      if (!COLORS.includes(chosenColor)) {
-        return { error: 'Please select a color for your Wild card.' };
-      }
+    const activeColors = getActiveColors(this.settings.mode, this.side);
+    if (isWild(face) && !activeColors.includes(chosenColor)) {
+      return { error: 'Please select a color for your Wild card.' };
     }
 
-    // Clear auto-pass timer if any
     if (this.autoPassTimer) {
       clearTimeout(this.autoPassTimer);
       this.autoPassTimer = null;
     }
 
-    // Remove card from hand and push to discard
     current.hand.splice(cardIdx, 1);
     this.discardPile.push(card);
     this.drawnCardUid = null;
 
-    // Reset UNO vulnerability if somehow back above 1 (safety)
     if (current.hand.length > 1) {
       current.calledUno = false;
       current.caughtUno = false;
@@ -690,84 +886,96 @@ class UnoRoom {
       {
         type: 'play',
         playerId: current.id,
-        card: {
-          uid: card.uid,
-          color: card.color,
-          value: card.value,
-          chosenColor: isWild(card) ? chosenColor : undefined
-        },
+        card: { ...face, chosenColor: isWild(face) ? chosenColor : undefined },
         auto: fromTimeout
       }
     ];
 
-    if (isWild(card)) {
+    if (isWild(face)) {
       this.currentColor = chosenColor;
       fx.push({ type: 'wild_color', color: chosenColor, playerId: current.id });
     } else {
-      this.currentColor = card.color;
+      this.currentColor = face.color;
     }
 
-    // Check WIN condition!
     if (current.hand.length === 0) {
       this.finishRound(current, fx);
       return { ok: true };
     }
 
-    // Apply card effects
     let stepAdvance = 1;
-    let actionMsg = `${current.name} played ${this.describeCard(card, chosenColor)}`;
+    let actionMsg = `${current.name} played ${this.describeCard(face, chosenColor)}`;
 
-    if (card.value === 'reverse') {
+    if (face.value === 'flip' && this.settings.mode === 'flip') {
+      this.flipAllCards();
+      actionMsg = `${current.name} played FLIP! Everyone flips to the ${this.side.toUpperCase()} side!`;
+      fx.push({ type: 'flip_side', side: this.side, byId: current.id });
+    } else if (face.value === 'skip_all') {
+      stepAdvance = 0; // Everyone else skipped — same player plays again!
+      actionMsg = `${current.name} skipped EVERYONE and goes again!`;
+      fx.push({ type: 'skip_all', byId: current.id });
+    } else if (face.value === 'reverse') {
       if (this.players.length === 2) {
         stepAdvance = 2;
         const skipped = this.players[(this.turnIndex + this.direction + this.players.length) % this.players.length];
-        actionMsg = `${current.name} played Reverse (acts as Skip on ${skipped.name}!)`;
+        actionMsg = `${current.name} played Reverse (skips ${skipped.name}!)`;
         fx.push({ type: 'skip', targetId: skipped.id });
       } else {
         this.direction *= -1;
         actionMsg = `${current.name} reversed the table direction!`;
         fx.push({ type: 'reverse', playerId: current.id, direction: this.direction });
       }
-    } else if (card.value === 'skip') {
+    } else if (face.value === 'skip') {
       const n = this.players.length;
       const skipped = this.players[((this.turnIndex + this.direction) % n + n) % n];
       stepAdvance = 2;
       actionMsg = `${current.name} skipped ${skipped.name}!`;
       fx.push({ type: 'skip', targetId: skipped.id, byId: current.id });
-    } else if (card.value === 'draw2') {
+    } else if (face.value === 'draw1' || face.value === 'draw2' || face.value === 'draw5') {
+      const amt = face.value === 'draw1' ? 1 : (face.value === 'draw5' ? 5 : 2);
       if (this.settings.stacking) {
-        this.pendingDraw += 2;
-        this.pendingDrawType = 'draw2';
-        actionMsg = `${current.name} stacked +2! (${this.pendingDraw} pending)`;
+        this.pendingDraw += amt;
+        this.pendingDrawType = face.value;
+        actionMsg = `${current.name} stacked +${amt}! (${this.pendingDraw} pending)`;
         fx.push({ type: 'stack', amount: this.pendingDraw, playerId: current.id });
       } else {
         const n = this.players.length;
         const target = this.players[((this.turnIndex + this.direction) % n + n) % n];
-        const drawn = this.drawCardsFromPile(2);
+        const drawn = this.drawCardsFromPile(amt);
         target.hand.push(...drawn);
         target.calledUno = false;
         target.caughtUno = false;
         stepAdvance = 2;
-        actionMsg = `${current.name} hit ${target.name} with +2!`;
+        actionMsg = `${current.name} hit ${target.name} with +${amt}!`;
         fx.push({ type: 'draw_penalty', targetId: target.id, count: drawn.length, byId: current.id });
       }
-    } else if (card.value === 'wild4') {
+    } else if (face.value === 'wild2' || face.value === 'wild4') {
+      const amt = face.value === 'wild2' ? 2 : 4;
       if (this.settings.stacking) {
-        this.pendingDraw += 4;
-        this.pendingDrawType = 'wild4';
-        actionMsg = `${current.name} dropped Wild +4 (${chosenColor.toUpperCase()})! ${this.pendingDraw} pending`;
+        this.pendingDraw += amt;
+        this.pendingDrawType = face.value;
+        actionMsg = `${current.name} dropped Wild +${amt} (${chosenColor.toUpperCase()})! ${this.pendingDraw} pending`;
         fx.push({ type: 'stack', amount: this.pendingDraw, playerId: current.id });
       } else {
         const n = this.players.length;
         const target = this.players[((this.turnIndex + this.direction) % n + n) % n];
-        const drawn = this.drawCardsFromPile(4);
+        const drawn = this.drawCardsFromPile(amt);
         target.hand.push(...drawn);
         target.calledUno = false;
         target.caughtUno = false;
         stepAdvance = 2;
-        actionMsg = `${current.name} hit ${target.name} with Wild +4 (${chosenColor.toUpperCase()})!`;
+        actionMsg = `${current.name} hit ${target.name} with Wild +${amt} (${chosenColor.toUpperCase()})!`;
         fx.push({ type: 'draw_penalty', targetId: target.id, count: drawn.length, byId: current.id });
       }
+    } else if (face.value === 'wild_color') {
+      const n = this.players.length;
+      const target = this.players[((this.turnIndex + this.direction) % n + n) % n];
+      const drawn = this.drawUntilColor(target, chosenColor);
+      target.calledUno = false;
+      target.caughtUno = false;
+      stepAdvance = 2;
+      actionMsg = `${current.name} used Wild Draw Color (${chosenColor.toUpperCase()})! ${target.name} drew ${drawn.length}!`;
+      fx.push({ type: 'draw_penalty', targetId: target.id, count: drawn.length, byId: current.id });
     }
 
     if (current.hand.length === 1 && current.calledUno) {
@@ -784,8 +992,8 @@ class UnoRoom {
   }
 
   drawAction(playerId, fromTimeout = false) {
-    if (this.phase !== 'playing') {
-      return { error: 'Game is not active.' };
+    if (this.phase !== 'playing' || this.settings.mode === 'liar') {
+      return { error: 'Not available in this mode.' };
     }
     const current = this.getCurrentPlayer();
     if (!current || current.id !== playerId) {
@@ -795,7 +1003,6 @@ class UnoRoom {
       return { error: 'Already drew a card — play it or pass.' };
     }
 
-    // Paying off a stacked penalty
     if (this.pendingDraw > 0) {
       const amount = this.pendingDraw;
       const drawn = this.drawCardsFromPile(amount);
@@ -806,7 +1013,7 @@ class UnoRoom {
       this.pendingDrawType = null;
       this.drawnCardUid = null;
 
-      this.lastActionText = `${current.name} drew ${drawn.length} penalty cards!`;
+      this.lastActionText = `${current.name} drew ${drawn.length} penalty card${drawn.length === 1 ? '' : 's'}!`;
       this.advanceTurnIndex(1);
       this.touch();
       this.scheduleTurnSideEffects();
@@ -814,18 +1021,16 @@ class UnoRoom {
       return { ok: true };
     }
 
-    // Regular draw
     const top = this.getTopCard();
     if (this.settings.drawUntilPlayable) {
       const drawnList = [];
       let playableCard = null;
-      const maxPull = 12;
-      for (let i = 0; i < maxPull; i++) {
+      for (let i = 0; i < 12; i++) {
         const [card] = this.drawCardsFromPile(1);
         if (!card) break;
         current.hand.push(card);
         drawnList.push(card);
-        if (isValidPlay(card, top, this.currentColor, 0, null, this.settings)) {
+        if (isValidPlay(card, top, this.currentColor, 0, null, this.settings, this.settings.mode, this.side)) {
           playableCard = card;
           break;
         }
@@ -835,12 +1040,10 @@ class UnoRoom {
 
       if (playableCard && !fromTimeout) {
         this.drawnCardUid = playableCard.uid;
-        this.lastActionText = `${current.name} drew ${drawnList.length} card${drawnList.length === 1 ? '' : 's'} — can play or pass!`;
+        this.lastActionText = `${current.name} drew ${drawnList.length} card${drawnList.length === 1 ? '' : 's'} — play or pass!`;
         this.touch();
         this.emitFx([{ type: 'draw', playerId: current.id, count: drawnList.length }]);
-        if (current.isBot) {
-          this.scheduleBotPostDraw(current);
-        }
+        if (current.isBot) this.scheduleBotPostDraw(current);
         return { ok: true };
       }
 
@@ -852,7 +1055,6 @@ class UnoRoom {
       return { ok: true };
     }
 
-    // Standard single draw
     const [card] = this.drawCardsFromPile(1);
     if (!card) {
       this.lastActionText = `Deck empty! ${current.name} passes.`;
@@ -867,15 +1069,13 @@ class UnoRoom {
     current.calledUno = false;
     current.caughtUno = false;
 
-    const canPlayDrawn = !fromTimeout && isValidPlay(card, top, this.currentColor, 0, null, this.settings);
+    const canPlayDrawn = !fromTimeout && isValidPlay(card, top, this.currentColor, 0, null, this.settings, this.settings.mode, this.side);
     if (canPlayDrawn) {
       this.drawnCardUid = card.uid;
       this.lastActionText = `${current.name} drew a playable card!`;
       this.touch();
       this.emitFx([{ type: 'draw', playerId: current.id, count: 1 }]);
-      if (current.isBot) {
-        this.scheduleBotPostDraw(current);
-      }
+      if (current.isBot) this.scheduleBotPostDraw(current);
       return { ok: true };
     }
 
@@ -883,7 +1083,6 @@ class UnoRoom {
     this.touch();
     this.emitFx([{ type: 'draw', playerId: current.id, count: 1 }]);
 
-    // Brief visual beat before advancing turn
     const seq = this.turnSeq;
     if (this.autoPassTimer) clearTimeout(this.autoPassTimer);
     this.autoPassTimer = setTimeout(() => {
@@ -908,7 +1107,9 @@ class UnoRoom {
   }
 
   passTurn(playerId, fromTimeout = false) {
-    if (this.phase !== 'playing') return { error: 'Game is not active.' };
+    if (this.phase !== 'playing' || this.settings.mode === 'liar') {
+      return { error: 'Not available right now.' };
+    }
     const current = this.getCurrentPlayer();
     if (!current || current.id !== playerId) return { error: 'Not your turn.' };
     if (!this.drawnCardUid) return { error: 'Draw a card first before passing.' };
@@ -923,16 +1124,13 @@ class UnoRoom {
   }
 
   callUno(playerId) {
-    if (this.phase !== 'playing') return { error: 'Game is not active.' };
+    if (this.phase !== 'playing' || this.settings.mode === 'liar') {
+      return { error: 'Not available in this mode.' };
+    }
     const player = this.getPlayer(playerId);
     if (!player) return { error: 'Player not found.' };
-
-    if (player.hand.length > 2) {
-      return { error: 'You can only call UNO with 1 or 2 cards left.' };
-    }
-    if (player.calledUno) {
-      return { ok: true };
-    }
+    if (player.hand.length > 2) return { error: 'You can only call UNO with 1 or 2 cards left.' };
+    if (player.calledUno) return { ok: true };
 
     player.calledUno = true;
     if (this.botCatchTimers.has(player.id)) {
@@ -947,13 +1145,12 @@ class UnoRoom {
   }
 
   catchUno(catcherId, targetId) {
-    if (this.phase !== 'playing') return { error: 'Game is not active.' };
+    if (this.phase !== 'playing' || this.settings.mode === 'liar') {
+      return { error: 'Not available in this mode.' };
+    }
     const catcher = this.getPlayer(catcherId);
     const target = this.getPlayer(targetId);
-    if (!catcher || !target || catcher.id === target.id) {
-      return { error: 'Invalid UNO catch.' };
-    }
-
+    if (!catcher || !target || catcher.id === target.id) return { error: 'Invalid UNO catch.' };
     if (target.hand.length !== 1 || target.calledUno || target.caughtUno) {
       return { error: `${target.name} is already safe!` };
     }
@@ -965,18 +1162,387 @@ class UnoRoom {
 
     this.lastActionText = `${catcher.name} caught ${target.name} forgetting UNO! (+2 cards)`;
     this.touch();
-    this.emitFx([
-      {
-        type: 'uno_catch',
-        catcherId: catcher.id,
-        catcherName: catcher.name,
-        targetId: target.id,
-        targetName: target.name,
-        count: penalty.length
+    this.emitFx([{
+      type: 'uno_catch',
+      catcherId: catcher.id,
+      catcherName: catcher.name,
+      targetId: target.id,
+      targetName: target.name,
+      count: penalty.length
+    }]);
+    return { ok: true };
+  }
+
+  // ==================== LIAR (BLUFF) MODE LOGIC ====================
+
+  startLiarRound() {
+    this.drawPile = createLiarDeck();
+    this.discardPile = [];
+    this.liarTablePile = [];
+    this.liarLastThrow = null;
+    this.liarVotes = {};
+    this.liarRevealData = null;
+    this.liarSubPhase = 'play';
+    this.liarVoteDeadline = null;
+
+    for (let r = 0; r < LIAR_HAND_SIZE; r++) {
+      for (const p of this.players) {
+        if (this.drawPile.length > 0) {
+          p.hand.push(this.drawPile.pop());
+        }
       }
+    }
+
+    // Flip one random opening reference card on the table
+    const opener = this.drawPile.pop();
+    if (opener) {
+      this.liarActiveClaim = opener.value;
+      this.liarTablePile.push(opener);
+      this.discardPile.push(opener);
+    } else {
+      this.liarActiveClaim = String(Math.floor(Math.random() * 10));
+    }
+    this.liarMustChooseClaim = false;
+    this.turnIndex = Math.floor(Math.random() * this.players.length);
+    const starter = this.getCurrentPlayer();
+    this.lastActionText = `Table opened on [${this.liarActiveClaim}]! ${starter.name} starts — truth or bluff!`;
+    this.touch();
+    this.emitFx([
+      { type: 'deal', count: LIAR_HAND_SIZE, playerIds: this.players.map((p) => p.id) },
+      { type: 'liar_open', claim: this.liarActiveClaim }
+    ]);
+    this.scheduleLiarTurn();
+  }
+
+  scheduleLiarTurn() {
+    if (this.turnTimer) clearTimeout(this.turnTimer);
+    if (this.botTimer) clearTimeout(this.botTimer);
+    if (this.liarVoteTimer) clearTimeout(this.liarVoteTimer);
+    for (const t of this.liarBotVoteTimers) clearTimeout(t);
+    this.liarBotVoteTimers = [];
+
+    if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'play') return;
+
+    this.turnSeq++;
+    const current = this.getCurrentPlayer();
+    if (!current) return;
+
+    const durationMs = (this.settings.turnTimerSec || 25) * 1000;
+    this.turnDeadline = Date.now() + durationMs;
+    const capturedSeq = this.turnSeq;
+
+    this.turnTimer = setTimeout(() => {
+      if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
+      // Auto-throw 1 random card on timeout
+      if (current.hand.length > 0) {
+        const match = !this.liarMustChooseClaim
+          ? current.hand.find((c) => c.value === this.liarActiveClaim)
+          : null;
+        const pick = match || current.hand[0];
+        const claim = this.liarMustChooseClaim ? pick.value : this.liarActiveClaim;
+        this.liarThrow(current.id, [pick.uid], claim);
+      }
+    }, durationMs);
+
+    if (current.isBot) {
+      const delay = 1050 + Math.floor(Math.random() * 900);
+      this.botTimer = setTimeout(() => {
+        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
+        this.runLiarBotThrow(current);
+      }, delay);
+    }
+  }
+
+  runLiarBotThrow(bot) {
+    if (!bot || bot.hand.length === 0) return;
+
+    let chosenClaim = this.liarActiveClaim;
+    if (this.liarMustChooseClaim || !chosenClaim) {
+      // Pick the value the bot holds the most of (or occasionally bluff a random number)
+      const counts = {};
+      for (const c of bot.hand) counts[c.value] = (counts[c.value] || 0) + 1;
+      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      if (Math.random() < 0.78) {
+        chosenClaim = entries[0][0];
+      } else {
+        chosenClaim = LIAR_NUMBERS[Math.floor(Math.random() * LIAR_NUMBERS.length)];
+      }
+    }
+
+    const matching = bot.hand.filter((c) => c.value === chosenClaim);
+    let selected = [];
+
+    if (matching.length > 0 && Math.random() < 0.78) {
+      // Play truthfully (1 or 2 matching cards)
+      const maxTake = Math.min(matching.length, Math.random() < 0.4 ? 2 : 1);
+      selected = matching.slice(0, maxTake).map((c) => c.uid);
+    } else {
+      // Bluff! Throw 1 card (sometimes 2)
+      const pool = shuffle(bot.hand);
+      const count = bot.hand.length > 2 && Math.random() < 0.28 ? 2 : 1;
+      selected = pool.slice(0, count).map((c) => c.uid);
+    }
+
+    this.liarThrow(bot.id, selected, chosenClaim);
+  }
+
+  liarThrow(playerId, cardUids, declaredClaim) {
+    if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'play') {
+      return { error: 'Cannot throw cards right now.' };
+    }
+    const current = this.getCurrentPlayer();
+    if (!current || current.id !== playerId) return { error: 'Not your turn.' };
+
+    const uniqueUids = Array.from(new Set(Array.isArray(cardUids) ? cardUids : []));
+    if (uniqueUids.length < 1) return { error: 'Select at least 1 card to throw.' };
+    if (uniqueUids.length > 4) return { error: 'You can throw up to 4 cards at a time.' };
+
+    const selectedCards = [];
+    for (const uid of uniqueUids) {
+      const card = current.hand.find((c) => c.uid === uid);
+      if (!card) return { error: 'Invalid card selected.' };
+      selectedCards.push(card);
+    }
+
+    let claim = this.liarActiveClaim;
+    if (this.liarMustChooseClaim || !claim) {
+      const cStr = String(declaredClaim ?? '');
+      if (!LIAR_NUMBERS.includes(cStr)) return { error: 'Pick a claim number (0–9) first.' };
+      claim = cStr;
+    }
+
+    if (this.turnTimer) {
+      clearTimeout(this.turnTimer);
+      this.turnTimer = null;
+    }
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
+
+    // Remove cards from hand & place FACE-DOWN onto table pile
+    const uidSet = new Set(uniqueUids);
+    current.hand = current.hand.filter((c) => !uidSet.has(c.uid));
+    this.liarTablePile.push(...selectedCards);
+    this.liarActiveClaim = claim;
+    this.liarMustChooseClaim = false;
+    this.liarLastThrow = {
+      playerId: current.id,
+      playerName: current.name,
+      cards: selectedCards,
+      claim,
+      count: selectedCards.length
+    };
+    this.liarVotes = {};
+    this.liarSubPhase = 'vote';
+    this.liarRevealData = null;
+
+    const voteDurationMs = 10000;
+    this.liarVoteDeadline = Date.now() + voteDurationMs;
+    this.turnDeadline = this.liarVoteDeadline;
+    this.lastActionText = `${current.name} threw ${selectedCards.length}× face-down (Claim: ${claim}) — LIAR or SKIP?`;
+
+    this.turnSeq++;
+    const capturedSeq = this.turnSeq;
+
+    // Auto-skip if voting timer expires with no LIAR call
+    this.liarVoteTimer = setTimeout(() => {
+      if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'vote') return;
+      this.resolveLiarAllSkipped();
+    }, voteDurationMs);
+
+    // Schedule bot votes
+    const opponents = this.players.filter((p) => p.id !== current.id && p.isBot);
+    for (const bot of opponents) {
+      const delay = 1400 + Math.floor(Math.random() * 2400);
+      const t = setTimeout(() => {
+        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'vote') return;
+        this.runLiarBotVote(bot);
+      }, delay);
+      this.liarBotVoteTimers.push(t);
+    }
+
+    this.touch();
+    this.emitFx([
+      { type: 'liar_throw', playerId: current.id, count: selectedCards.length, claim }
     ]);
     return { ok: true };
   }
+
+  runLiarBotVote(bot) {
+    if (!this.liarLastThrow || this.liarSubPhase !== 'vote') return;
+    const { claim, count, playerId } = this.liarLastThrow;
+    const thrower = this.getPlayer(playerId);
+    const botSameCount = bot.hand.filter((c) => c.value === claim).length;
+
+    // Smart probability of calling LIAR
+    let lieChance = 0.18;
+    if (count >= 3) lieChance += 0.36;
+    if (count >= 4) lieChance += 0.3;
+    if (botSameCount >= 3) lieChance += 0.32;
+    if (botSameCount + count > 8) lieChance = 0.96; // mathematically impossible!
+    if (thrower && thrower.hand.length === 0) lieChance = Math.max(lieChance, 0.58); // last throw!
+
+    if (Math.random() < lieChance) {
+      this.liarVote(bot.id, 'liar');
+    } else {
+      this.liarVote(bot.id, 'skip');
+    }
+  }
+
+  liarVote(voterId, action) {
+    if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'vote') {
+      return { error: 'Not in voting phase.' };
+    }
+    const voter = this.getPlayer(voterId);
+    if (!voter || !this.liarLastThrow) return { error: 'Invalid vote.' };
+    if (voterId === this.liarLastThrow.playerId) return { error: 'You cannot vote on your own throw.' };
+
+    if (action === 'liar') {
+      this.triggerLiarReveal(voter);
+      return { ok: true };
+    }
+
+    if (action === 'skip') {
+      this.liarVotes[voterId] = 'skip';
+      this.lastActionText = `${voter.name} skipped calling Liar.`;
+      this.touch();
+      const finished = this.checkLiarAllSkipped();
+      if (!finished) {
+        this.emitState();
+      }
+      return { ok: true };
+    }
+
+    return { error: 'Invalid vote action.' };
+  }
+
+  checkLiarAllSkipped() {
+    if (!this.liarLastThrow || this.liarSubPhase !== 'vote') return false;
+    const eligible = this.players.filter((p) => p.id !== this.liarLastThrow.playerId);
+    const allSkipped = eligible.every((p) => this.liarVotes[p.id] === 'skip');
+    if (allSkipped) {
+      this.resolveLiarAllSkipped();
+      return true;
+    }
+    return false;
+  }
+
+  resolveLiarAllSkipped() {
+    if (this.liarVoteTimer) {
+      clearTimeout(this.liarVoteTimer);
+      this.liarVoteTimer = null;
+    }
+    for (const t of this.liarBotVoteTimers) clearTimeout(t);
+    this.liarBotVoteTimers = [];
+
+    const lastPlayer = this.liarLastThrow ? this.getPlayer(this.liarLastThrow.playerId) : this.getCurrentPlayer();
+    if (lastPlayer && lastPlayer.hand.length === 0) {
+      this.finishRound(lastPlayer, []);
+      return;
+    }
+
+    // All opponents skipped -> turn returns to the last thrower with free claim choice!
+    const lpIdx = lastPlayer ? this.players.findIndex((p) => p.id === lastPlayer.id) : this.turnIndex;
+    this.turnIndex = lpIdx >= 0 ? lpIdx : 0;
+    this.liarSubPhase = 'play';
+    this.liarMustChooseClaim = true;
+    this.liarVotes = {};
+    this.liarLastThrow = null;
+    this.liarVoteDeadline = null;
+    this.lastActionText = `Everyone skipped! ${lastPlayer ? lastPlayer.name : 'Player'} leads again and picks any claim number.`;
+    this.touch();
+    this.emitFx([{ type: 'liar_all_skip', playerId: lastPlayer ? lastPlayer.id : null }]);
+    this.scheduleLiarTurn();
+  }
+
+  triggerLiarReveal(challenger) {
+    if (this.liarVoteTimer) {
+      clearTimeout(this.liarVoteTimer);
+      this.liarVoteTimer = null;
+    }
+    for (const t of this.liarBotVoteTimers) clearTimeout(t);
+    this.liarBotVoteTimers = [];
+
+    const throwData = this.liarLastThrow;
+    const thrower = this.getPlayer(throwData.playerId);
+    const isTruth = throwData.cards.every((c) => c.value === throwData.claim);
+
+    const lastCardUids = new Set(throwData.cards.map((c) => c.uid));
+    const previousCards = this.liarTablePile.filter((c) => !lastCardUids.has(c.uid));
+
+    const loser = isTruth ? challenger : thrower;
+    const nextLeader = isTruth ? thrower : challenger;
+
+    this.liarSubPhase = 'reveal';
+    this.liarVoteDeadline = null;
+    this.turnDeadline = null;
+    this.liarRevealData = {
+      isTruth,
+      claim: throwData.claim,
+      throwerId: thrower ? thrower.id : null,
+      throwerName: throwData.playerName,
+      challengerId: challenger.id,
+      challengerName: challenger.name,
+      loserId: loser ? loser.id : null,
+      loserName: loser ? loser.name : 'Player',
+      lastCards: throwData.cards.map((c) => ({ uid: c.uid, color: c.color, value: c.value, matches: c.value === throwData.claim })),
+      previousCards: previousCards.map((c) => ({ uid: c.uid, color: c.color, value: c.value })),
+      totalPickedUp: this.liarTablePile.length
+    };
+
+    this.lastActionText = isTruth
+      ? `TRUTH! ${challenger.name} picks up all ${this.liarTablePile.length} cards!`
+      : `LIAR! ${throwData.playerName} got caught — picks up all ${this.liarTablePile.length} cards!`;
+
+    this.touch();
+    this.emitFx([
+      {
+        type: 'liar_reveal',
+        isTruth,
+        loserId: loser ? loser.id : null,
+        challengerId: challenger.id,
+        throwerId: thrower ? thrower.id : null,
+        count: this.liarTablePile.length
+      }
+    ]);
+
+    this.turnSeq++;
+    const capturedSeq = this.turnSeq;
+    this.liarRevealTimer = setTimeout(() => {
+      this.liarRevealTimer = null;
+      if (this.phase !== 'playing' || this.turnSeq !== capturedSeq) return;
+
+      // Sweep ALL table cards into the loser's hand
+      const sweepCount = this.liarTablePile.length;
+      if (loser && sweepCount > 0) {
+        loser.hand.push(...this.liarTablePile);
+      }
+      this.liarTablePile = [];
+      this.discardPile = [];
+      this.liarLastThrow = null;
+      this.liarVotes = {};
+      this.liarRevealData = null;
+
+      // Check if truthful thrower emptied their hand!
+      if (isTruth && thrower && thrower.hand.length === 0) {
+        this.finishRound(thrower, [{ type: 'liar_sweep', targetId: loser ? loser.id : null, count: sweepCount }]);
+        return;
+      }
+
+      const leaderIdx = nextLeader ? this.players.findIndex((p) => p.id === nextLeader.id) : 0;
+      this.turnIndex = leaderIdx >= 0 ? leaderIdx : 0;
+      this.liarSubPhase = 'play';
+      this.liarActiveClaim = null;
+      this.liarMustChooseClaim = true;
+      this.lastActionText = `${nextLeader ? nextLeader.name : 'Player'} starts a fresh round — pick any claim number!`;
+      this.touch();
+      this.emitFx([{ type: 'liar_sweep', targetId: loser ? loser.id : null, count: sweepCount }]);
+      this.scheduleLiarTurn();
+    }, 3400);
+  }
+
+  // ==================== SHARED UTILITIES ====================
 
   sendEmote(playerId, emote) {
     const player = this.getPlayer(playerId);
@@ -994,7 +1560,9 @@ class UnoRoom {
 
     let pointsEarned = 0;
     const breakdowns = this.players.map((p) => {
-      const handPoints = p.id === winner.id ? 0 : p.hand.reduce((sum, c) => sum + cardPoints(c), 0);
+      const handPoints = p.id === winner.id
+        ? 0
+        : p.hand.reduce((sum, c) => sum + cardPoints(c, this.settings.mode, this.side), 0);
       if (p.id !== winner.id) pointsEarned += handPoints;
       return {
         playerId: p.id,
@@ -1003,8 +1571,7 @@ class UnoRoom {
         avatar: p.avatar,
         isBot: p.isBot,
         cardsLeft: p.hand.length,
-        handPoints,
-        remainingCards: p.id === winner.id ? [] : p.hand
+        handPoints
       };
     });
 
@@ -1027,6 +1594,8 @@ class UnoRoom {
 
     this.lastRoundSummary = {
       roundNumber: this.roundNumber,
+      mode: this.settings.mode,
+      side: this.side,
       winnerId: winner.id,
       winnerName: winner.name,
       pointsEarned,
@@ -1041,19 +1610,25 @@ class UnoRoom {
     this.emitFx(fx);
   }
 
-  describeCard(card, chosenColor) {
+  describeCard(face, chosenColor) {
     const labelMap = {
       skip: 'Skip',
+      skip_all: 'Skip Everyone',
       reverse: 'Reverse',
+      draw1: '+1',
       draw2: '+2',
+      draw5: '+5',
+      flip: 'FLIP',
       wild: 'Wild',
-      wild4: 'Wild +4'
+      wild2: 'Wild +2',
+      wild4: 'Wild +4',
+      wild_color: 'Wild Draw Color'
     };
-    const val = labelMap[card.value] || card.value;
-    if (isWild(card)) {
+    const val = labelMap[face.value] || face.value;
+    if (isWild(face)) {
       return `${val} (${(chosenColor || this.currentColor).toUpperCase()})`;
     }
-    return `${card.color.charAt(0).toUpperCase() + card.color.slice(1)} ${val}`;
+    return `${face.color.charAt(0).toUpperCase() + face.color.slice(1)} ${val}`;
   }
 
   emitState() {
@@ -1068,6 +1643,7 @@ class UnoRoom {
     return {
       code: this.code,
       phase: this.phase,
+      mode: this.settings.mode,
       playerCount: this.players.length,
       maxPlayers: MAX_PLAYERS,
       hostName: (this.getPlayer(this.hostId) || {}).name || 'Host',
@@ -1077,14 +1653,24 @@ class UnoRoom {
   }
 
   getStateForPlayer(viewerId) {
-    const topCard = this.getTopCard();
+    const isLiar = this.settings.mode === 'liar';
+    const topRaw = this.getTopCard();
+    const topCard = isLiar ? null : projectCard(topRaw, this.side, this.settings.mode);
     const current = this.getCurrentPlayer();
     const isViewerTurn = this.phase === 'playing' && current && current.id === viewerId;
+    const isViewerVoter =
+      isLiar &&
+      this.phase === 'playing' &&
+      this.liarSubPhase === 'vote' &&
+      this.liarLastThrow &&
+      this.liarLastThrow.playerId !== viewerId;
 
     return {
       code: this.code,
       isPublic: this.isPublic,
       phase: this.phase,
+      mode: this.settings.mode,
+      side: this.side,
       hostId: this.hostId,
       roundNumber: this.roundNumber,
       settings: { ...this.settings },
@@ -1092,6 +1678,7 @@ class UnoRoom {
       minPlayers: MIN_PLAYERS,
       direction: this.direction,
       currentColor: this.currentColor,
+      activeColors: getActiveColors(this.settings.mode, this.side),
       topCard,
       deckCount: this.drawPile.length,
       pendingDraw: this.pendingDraw,
@@ -1104,42 +1691,75 @@ class UnoRoom {
       winnerId: this.winnerId,
       lastRoundSummary: this.lastRoundSummary,
       youId: viewerId,
-      players: this.players.map((p) => ({
-        id: p.id,
-        name: p.name,
-        avatar: p.avatar,
-        accent: p.accent,
-        isBot: p.isBot,
-        connected: p.connected,
-        seatIndex: p.seatIndex,
-        cardCount: p.hand.length,
-        calledUno: p.calledUno,
-        caughtUno: p.caughtUno,
-        score: p.score,
-        wins: p.wins,
-        canCatch:
-          this.phase === 'playing' &&
-          p.id !== viewerId &&
-          p.hand.length === 1 &&
-          !p.calledUno &&
-          !p.caughtUno,
-        hand: p.id === viewerId ? p.hand : undefined,
-        playableUids:
-          p.id === viewerId && isViewerTurn
+      // Liar mode snapshot (strict anti-cheat: hidden cards never leaked until reveal!)
+      liar: isLiar
+        ? {
+            subPhase: this.liarSubPhase,
+            tableCount: this.liarTablePile.length,
+            activeClaim: this.liarActiveClaim,
+            mustChooseClaim: this.liarMustChooseClaim,
+            lastThrow: this.liarLastThrow
+              ? {
+                  playerId: this.liarLastThrow.playerId,
+                  playerName: this.liarLastThrow.playerName,
+                  claim: this.liarLastThrow.claim,
+                  count: this.liarLastThrow.count
+                }
+              : null,
+            canVote: Boolean(isViewerVoter && !this.liarVotes[viewerId]),
+            hasVotedSkip: Boolean(this.liarVotes[viewerId] === 'skip'),
+            skipCount: Object.keys(this.liarVotes).length,
+            eligibleVoters: this.liarLastThrow ? this.players.length - 1 : 0,
+            voteDeadline: this.liarVoteDeadline,
+            reveal: this.liarRevealData
+          }
+        : null,
+      players: this.players.map((p) => {
+        const projectedHand =
+          p.id === viewerId
+            ? p.hand.map((c) => projectCard(c, this.side, this.settings.mode))
+            : undefined;
+        const playableUids =
+          !isLiar && p.id === viewerId && isViewerTurn
             ? p.hand
                 .filter((c) => {
                   if (this.drawnCardUid && c.uid !== this.drawnCardUid) return false;
-                  return isValidPlay(c, topCard, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings);
+                  return isValidPlay(c, topRaw, this.currentColor, this.pendingDraw, this.pendingDrawType, this.settings, this.settings.mode, this.side);
                 })
                 .map((c) => c.uid)
-            : []
-      }))
+            : [];
+        return {
+          id: p.id,
+          name: p.name,
+          avatar: p.avatar,
+          accent: p.accent,
+          isBot: p.isBot,
+          connected: p.connected,
+          seatIndex: p.seatIndex,
+          cardCount: p.hand.length,
+          calledUno: p.calledUno,
+          caughtUno: p.caughtUno,
+          score: p.score,
+          wins: p.wins,
+          votedSkip: isLiar && Boolean(this.liarVotes[p.id] === 'skip'),
+          canCatch:
+            !isLiar &&
+            this.phase === 'playing' &&
+            p.id !== viewerId &&
+            p.hand.length === 1 &&
+            !p.calledUno &&
+            !p.caughtUno,
+          hand: projectedHand,
+          playableUids
+        };
+      })
     };
   }
 }
 
 module.exports = {
   UnoRoom,
+  GAME_MODES,
   MAX_PLAYERS,
   MIN_PLAYERS,
   randomRoomCode,

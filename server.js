@@ -440,6 +440,26 @@ wss.on('connection', (ws) => {
         break;
       }
 
+      case 'liar_throw': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.liarThrow(meta.playerId, msg.cardUids, msg.claim);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
+      case 'liar_vote': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) break;
+        const res = room.liarVote(meta.playerId, msg.action);
+        if (res.error) {
+          safeSend(ws, { type: 'error', message: res.error });
+        }
+        break;
+      }
+
       case 'emote': {
         const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
         if (!room) break;

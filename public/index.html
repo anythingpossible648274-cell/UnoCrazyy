@@ -10,21 +10,21 @@
   <link rel="manifest" href="/manifest.json" />
   <title>UNO Royale — 5-Player Online Card Lounge</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d3b33'/%3E%3Crect x='14' y='8' width='36' height='48' rx='6' fill='%23f8f5ec'/%3E%3Crect x='18' y='12' width='28' height='40' rx='4' fill='%23e0332d'/%3E%3Cellipse cx='32' cy='32' rx='12' ry='17' transform='rotate(-22 32 32)' fill='%23f6b51e'/%3E%3Ctext x='32' y='37' text-anchor='middle' font-family='sans-serif' font-weight='900' font-style='italic' font-size='13' fill='%231b0b0b'%3EUNO%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Play UNO Royale online with up to 5 players. Create private or public rooms, join with a code, enjoy tactile card animations, and crisp Web Audio sound effects." />
+  <meta name="description" content="Play UNO Royale online with up to 5 players in Classic, Flip (Light & Dark Side), and Liar (Bluff) modes." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Outfit:wght@400;500;600;700;800&family=Rubik:ital,wght@0,700;0,800;0,900;1,900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
-  <div id="app" class="app-shell" data-active-color="emerald">
+  <div id="app" class="app-shell" data-active-color="emerald" data-side="light" data-mode="classic">
     <!-- Ambient Table Spotlight & Subtle Texture -->
     <div class="ambient-layer" aria-hidden="true">
       <div class="ambient-glow"></div>
       <div class="felt-grain"></div>
     </div>
 
-    <!-- Global Sound & Connection Floating Mini Controls (Home / Lobby) -->
+    <!-- Global Sound & Rules Floating Controls (Home / Lobby) -->
     <div class="floating-utils" id="floating-utils">
       <span class="conn-dot" id="conn-dot" title="Connected"></span>
       <button type="button" class="icon-btn" id="btn-mute-global" aria-label="Toggle sound" title="Toggle Sound"></button>
@@ -35,13 +35,35 @@
 
     <!-- ==================== VIEW 1: HOME LOUNGE ==================== -->
     <main id="view-home" class="view is-active">
+      <!-- Creator Attribution Badge (Top-Left) -->
+      <a class="creator-badge" href="https://www.instagram.com/NaahNotMeDude" target="_blank" rel="noopener noreferrer" aria-label="Creator @NaahNotMeDude on Instagram">
+        <span class="creator-label">Creator</span>
+        <span class="creator-handle-row">
+          <svg class="insta-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="igGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#feda75"/>
+                <stop offset="30%" stop-color="#fa7e1e"/>
+                <stop offset="60%" stop-color="#d62976"/>
+                <stop offset="85%" stop-color="#962fbf"/>
+                <stop offset="100%" stop-color="#4f5bd5"/>
+              </linearGradient>
+            </defs>
+            <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" stroke="url(#igGrad)" stroke-width="2.2"/>
+            <circle cx="12" cy="12" r="4.3" stroke="url(#igGrad)" stroke-width="2.2"/>
+            <circle cx="17.5" cy="6.6" r="1.25" fill="url(#igGrad)"/>
+          </svg>
+          <span class="creator-handle">@NaahNotMeDude</span>
+        </span>
+      </a>
+
       <div class="home-layout">
         <section class="home-hero">
           <div class="hero-fan" id="hero-fan" aria-hidden="true"></div>
           <div class="brand-lockup">
             <h1 class="brand-title">UNO <span class="brand-accent">ROYALE</span></h1>
             <div class="brand-rule"></div>
-            <p class="brand-subtitle">Five-seat multiplayer card lounge. Create a private table, invite friends with a code, or add smart bots for instant play.</p>
+            <p class="brand-subtitle">Five-seat multiplayer card lounge — Classic, Flip &amp; Liar modes. Create a table, share a code, or add smart bots.</p>
           </div>
         </section>
 
@@ -114,7 +136,7 @@
           <div class="lobby-rail">
             <div class="lobby-felt">
               <div class="lobby-center-emblem">
-                <span class="emblem-title">TABLE LOUNGE</span>
+                <span class="emblem-title" id="lobby-mode-title">CLASSIC TABLE</span>
                 <span class="emblem-sub" id="lobby-status-text">Waiting for players to take their seats</span>
               </div>
               <div class="lobby-seats" id="lobby-seats"></div>
@@ -126,7 +148,7 @@
           <div class="rules-toggles" id="lobby-rules-toggles">
             <button type="button" class="rule-pill" id="toggle-stacking" aria-pressed="true">
               <span class="pill-indicator"></span>
-              <span>Stack +2 / +4</span>
+              <span id="label-stacking">Stack +2 / +4</span>
             </button>
             <button type="button" class="rule-pill" id="toggle-draw-until" aria-pressed="false">
               <span class="pill-indicator"></span>
@@ -143,6 +165,11 @@
           </div>
 
           <div class="lobby-cta-group">
+            <button type="button" class="mode-toggle-btn" id="btn-cycle-mode" data-mode="classic" title="Switch Game Mode (Classic / Flip / Liar)">
+              <span class="mode-dot"></span>
+              <span id="label-game-mode">Classic</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </button>
             <button type="button" class="btn btn-secondary" id="btn-fill-bots">Fill with Bots</button>
             <button type="button" class="btn btn-primary btn-lg" id="btn-start-game">Start Match</button>
           </div>
@@ -158,8 +185,11 @@
             <span class="chip-label">ROOM</span>
             <span class="chip-mono" id="hud-room-code">------</span>
           </button>
+          <div class="hud-chip mode-hud" id="hud-mode-chip">
+            <span class="chip-mono" id="hud-mode-label">CLASSIC</span>
+          </div>
           <div class="hud-chip">
-            <span class="chip-label">ROUND</span>
+            <span class="chip-label">RND</span>
             <span class="chip-val" id="hud-round">1</span>
           </div>
         </div>
@@ -204,7 +234,7 @@
             <!-- Opponents (up to 4 other seats) -->
             <div class="opponents-layer" id="opponents-layer"></div>
 
-            <!-- Center Arena: Direction Orbit + Draw Deck + Discard Pile -->
+            <!-- Center Arena: CLASSIC & FLIP -->
             <div class="center-arena" id="center-arena">
               <div class="direction-orbit" id="direction-orbit" data-dir="1" aria-hidden="true">
                 <svg viewBox="0 0 360 220" class="orbit-svg">
@@ -213,6 +243,8 @@
                   <polygon class="orbit-arrow a2" points="180,198 164,206 180,214" fill="currentColor" />
                 </svg>
               </div>
+
+              <div class="side-indicator-pill hidden" id="side-indicator-pill">LIGHT SIDE</div>
 
               <div class="piles-row">
                 <button type="button" class="deck-anchor" id="btn-draw-pile" aria-label="Draw card">
@@ -241,6 +273,28 @@
                 <span class="pdb-label">STACK OR DRAW</span>
               </div>
             </div>
+
+            <!-- Center Arena: LIAR (Bluff) MODE -->
+            <div class="liar-center-arena hidden" id="liar-center-arena">
+              <div class="liar-claim-banner" id="liar-claim-banner">
+                <span class="lcb-kicker" id="lcb-kicker">ACTIVE CLAIM</span>
+                <span class="lcb-num" id="lcb-num">?</span>
+              </div>
+
+              <div class="liar-pile-wrap" id="liar-pile-wrap">
+                <div class="liar-pile-stack" id="liar-pile-stack"></div>
+                <span class="liar-pile-count" id="liar-pile-count">0 ON TABLE</span>
+              </div>
+
+              <div class="liar-last-throw hidden" id="liar-last-throw"></div>
+
+              <!-- Voting Bar: LIAR! / SKIP -->
+              <div class="liar-vote-bar hidden" id="liar-vote-bar">
+                <button type="button" class="btn-liar-call" id="btn-vote-liar">LIAR!</button>
+                <button type="button" class="btn-liar-skip" id="btn-vote-skip">SKIP</button>
+              </div>
+              <div class="liar-vote-status hidden" id="liar-vote-status"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -259,17 +313,28 @@
             </div>
           </div>
           <div class="self-mini-tools">
-            <button type="button" class="mini-pill-btn" id="btn-sort-hand" title="Sort your cards by color">Sort</button>
+            <button type="button" class="mini-pill-btn" id="btn-sort-hand" title="Sort your cards">Sort</button>
           </div>
         </div>
 
         <div class="hand-tray" id="hand-tray" aria-label="Your cards"></div>
 
-        <div class="dock-right-controls">
+        <!-- Right Controls: Classic/Flip UNO! OR Liar Throw & Claim Picker -->
+        <div class="dock-right-controls" id="dock-classic-controls">
           <button type="button" class="btn btn-pass hidden" id="btn-pass-turn">Keep &amp; Pass</button>
           <button type="button" class="btn-uno" id="btn-call-uno" aria-label="Call UNO">
             <span class="uno-btn-ring"></span>
             <span class="uno-btn-text">UNO!</span>
+          </button>
+        </div>
+
+        <div class="dock-right-controls liar-throw-controls hidden" id="dock-liar-controls">
+          <div class="liar-claim-picker hidden" id="liar-claim-picker" aria-label="Choose claim number">
+            <span class="lcp-label">Claim as:</span>
+            <div class="lcp-grid" id="lcp-grid"></div>
+          </div>
+          <button type="button" class="btn btn-primary btn-liar-throw" id="btn-liar-throw" disabled>
+            <span id="liar-throw-label">Select Cards</span>
           </button>
         </div>
       </section>
@@ -277,17 +342,31 @@
 
     <!-- ==================== OVERLAYS & MODALS ==================== -->
 
-    <!-- Wild Color Picker -->
+    <!-- Wild Color Picker (Dynamic Light/Dark colors) -->
     <div class="modal-backdrop hidden" id="modal-wild" role="dialog" aria-modal="true" aria-label="Choose Wild color">
       <div class="wild-picker-card">
-        <h2 class="wild-title">Choose Color</h2>
-        <div class="wild-grid">
-          <button type="button" class="wild-quad wq-red" data-pick-color="red" aria-label="Red"><span>Red</span></button>
-          <button type="button" class="wild-quad wq-yellow" data-pick-color="yellow" aria-label="Yellow"><span>Yellow</span></button>
-          <button type="button" class="wild-quad wq-green" data-pick-color="green" aria-label="Green"><span>Green</span></button>
-          <button type="button" class="wild-quad wq-blue" data-pick-color="blue" aria-label="Blue"><span>Blue</span></button>
-        </div>
+        <h2 class="wild-title" id="wild-title">Choose Color</h2>
+        <div class="wild-grid" id="wild-grid"></div>
         <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-wild">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Liar 3D Reveal Overlay -->
+    <div class="modal-backdrop hidden" id="modal-liar-reveal" role="dialog" aria-modal="true" aria-label="Liar reveal">
+      <div class="liar-reveal-card glass-walnut" id="liar-reveal-card">
+        <p class="reveal-kicker" id="reveal-kicker">LIAR CALLED!</p>
+        <h2 class="reveal-verdict" id="reveal-verdict">TRUTH!</h2>
+        <p class="reveal-sub" id="reveal-sub"></p>
+
+        <div class="reveal-section">
+          <span class="reveal-section-label" id="reveal-last-label">Last Throw</span>
+          <div class="reveal-cards-row" id="reveal-last-cards"></div>
+        </div>
+
+        <div class="reveal-section hidden" id="reveal-prev-section">
+          <span class="reveal-section-label">Previous Cards on Table</span>
+          <div class="reveal-cards-row is-compact" id="reveal-prev-cards"></div>
+        </div>
       </div>
     </div>
 
@@ -320,11 +399,10 @@
           </button>
         </div>
         <div class="rules-body">
-          <div class="rule-item"><strong>Match Color or Symbol:</strong> Play a card matching the top discard color, number, or symbol — or drop a Wild anytime.</div>
-          <div class="rule-item"><strong>5-Player Action Cards:</strong> <em>Skip</em> jumps the next seat. <em>Reverse</em> flips play direction around the table. <em>+2</em> and <em>Wild +4</em> penalize or stack when enabled.</div>
-          <div class="rule-item"><strong>Stacking (+2 / +4):</strong> When active, counter an incoming +2 with another +2 or Wild +4, passing the growing penalty to the next player.</div>
-          <div class="rule-item"><strong>Shout UNO!</strong> Hit the glowing <em>UNO!</em> button when down to 1 or 2 cards (shortcut: <code>U</code>). Forget to call it and opponents can tap <em>CATCH!</em> to make you draw 2 cards.</div>
-          <div class="rule-item"><strong>Shortcuts:</strong> <code>Space</code> draws a card, <code>U</code> shouts UNO, <code>Esc</code> closes popups.</div>
+          <div class="rule-item"><strong>Classic:</strong> Match color, number, or symbol. <em>+2</em> &amp; <em>Wild +4</em> stack when enabled. Shout <em>UNO!</em> at 1–2 cards or opponents can tap <em>CATCH!</em></div>
+          <div class="rule-item"><strong>Flip (Light ⇄ Dark Side):</strong> 112 double-sided cards! Play a <em>FLIP</em> card to flip the draw pile, discard pile, and every hand between the Light Side (<em>+1, Wild +2</em>) and the Dark Side (<em>Pink/Teal/Purple/Orange, +5, Skip Everyone, Wild Draw Color</em>).</div>
+          <div class="rule-item"><strong>Liar (Bluff):</strong> Select 1–4 cards and throw them face-down claiming the active number (truth or lie!). Opponents vote <em>LIAR!</em> or <em>SKIP</em>. Calling <em>LIAR!</em> flips the entire table pile — the loser picks up all cards! If everyone skips, the last thrower picks a new claim number and leads again.</div>
+          <div class="rule-item"><strong>Shortcuts:</strong> <code>Space</code> draws (Classic/Flip), <code>U</code> shouts UNO, <code>Esc</code> closes popups.</div>
         </div>
       </div>
     </div>

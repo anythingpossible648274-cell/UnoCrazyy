@@ -1,5 +1,6 @@
 /**
  * UNO Royale — Main Client Controller
+ * Supports Classic, Flip (Light & Dark Side), and Liar (Bluff) modes.
  */
 (function () {
   const sound = new window.SoundEngine();
@@ -11,8 +12,19 @@
   };
 
   const TIMER_STEPS = [20, 25, 35, 45];
-  const COLOR_ORDER = { red: 0, yellow: 1, green: 2, blue: 3, wild: 4 };
-  const VALUE_ORDER = { '0': 0, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, skip: 10, reverse: 11, draw2: 12, wild: 13, wild4: 14 };
+  const MODE_ORDER = ['classic', 'flip', 'liar'];
+  const MODE_LABELS = { classic: 'Classic', flip: 'Flip', liar: 'Liar' };
+  const MODE_TITLES = { classic: 'CLASSIC TABLE', flip: 'UNO FLIP LOUNGE', liar: 'LIAR BLUFF TABLE' };
+  const COLOR_ORDER = {
+    red: 0, yellow: 1, green: 2, blue: 3,
+    pink: 0, teal: 1, purple: 2, orange: 3,
+    wild: 4
+  };
+  const VALUE_ORDER = {
+    '0': 0, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9,
+    skip: 10, skip_all: 10, reverse: 11, flip: 12,
+    draw1: 13, draw2: 14, draw5: 15, wild: 16, wild2: 17, wild4: 18, wild_color: 19
+  };
 
   const state = {
     view: 'home',
@@ -22,14 +34,18 @@
     pendingWildCardUid: null,
     lastTopCardUid: null,
     lastTurnPlayerId: null,
+    lastSide: 'light',
+    lastRevealKey: null,
     lastTickSecond: null,
     sortedMode: false,
     discardHistory: [],
     timerRaf: null,
-    clientServerOffset: 0
+    clientServerOffset: 0,
+    // Liar mode UI state
+    liarSelectedUids: new Set(),
+    liarChosenClaim: '9'
   };
 
-  // --- DOM refs ---
   const $ = (id) => document.getElementById(id);
   const appShell = $('app');
   const views = { home: $('view-home'), lobby: $('view-lobby'), game: $('view-game') };
@@ -42,16 +58,15 @@
 
   let network;
 
-  // --- Init ---
   function init() {
     renderHeroFan();
     renderAvatarPicker();
+    buildLiarClaimPicker();
     updateMuteIcons();
 
     const savedName = localStorage.getItem('uno_royale_name');
     if (savedName) inputName.value = savedName;
 
-    // Pre-fill room code from ?room=CODE invite URL
     const params = new URLSearchParams(window.location.search);
     const inviteCode = params.get('room');
     if (inviteCode) {
@@ -121,7 +136,7 @@
             return;
           }
         } catch {
-          // Browser blocked programmatic rotation (common on iOS Safari)
+          // Blocked by browser
         }
         if (hint) {
           hint.textContent = 'Auto-lock is restricted by your browser — turn on Auto-Rotate and tilt your phone sideways.';
@@ -163,11 +178,53 @@
     });
   }
 
+  function buildLiarClaimPicker() {
+    const grid = $('lcp-grid');
+    if (!grid) return;
+    grid.innerHTML = Array.from({ length: 10 }, (_, i) => {
+      const val = String(i);
+      return `<button type="button" class="lcp-btn ${state.liarChosenClaim === val ? 'is-active' : ''}" data-claim="${val}">${val}</button>`;
+    }).join('');
+
+    grid.querySelectorAll('.lcp-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playSelect();
+        state.liarChosenClaim = btn.dataset.claim;
+        grid.querySelectorAll('.lcp-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.claim === state.liarChosenClaim));
+        if (state.room) updateLiarThrowButton(state.room);
+      });
+    });
+  }
+
+  function openWildColorPicker(colors, isDark) {
+    $('wild-title').textContent = isDark ? 'Choose Dark Color' : 'Choose Color';
+    const grid = $('wild-grid');
+    grid.innerHTML = colors
+      .map((c) => {
+        const label = c.charAt(0).toUpperCase() + c.slice(1);
+        return `<button type="button" class="wild-quad wq-${c}" data-pick-color="${c}" aria-label="${label}"><span>${label}</span></button>`;
+      })
+      .join('');
+
+    grid.querySelectorAll('[data-pick-color]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const color = btn.dataset.pickColor;
+        const uid = state.pendingWildCardUid;
+        state.pendingWildCardUid = null;
+        $('modal-wild').classList.add('hidden');
+        if (uid) {
+          sound.playColorPick(color);
+          network.send({ type: 'play_card', cardUid: uid, chosenColor: color });
+        }
+      });
+    });
+
+    $('modal-wild').classList.remove('hidden');
+  }
+
   function bindEvents() {
-    // Unlock Web Audio on first user gesture
     document.addEventListener('pointerdown', () => sound.unlock(), { once: true });
 
-    // Mute buttons
     $('btn-mute-global').addEventListener('click', () => {
       sound.toggleMute();
       updateMuteIcons();
@@ -177,7 +234,6 @@
       updateMuteIcons();
     });
 
-    // Rules modal
     const openRules = () => {
       sound.playClick();
       $('modal-rules').classList.remove('hidden');
@@ -193,7 +249,6 @@
       if (e.target === $('modal-rules')) closeRules();
     });
 
-    // Visibility toggle on Home
     $('btn-toggle-public').addEventListener('click', () => {
       sound.playClick();
       state.createIsPublic = !state.createIsPublic;
@@ -201,20 +256,17 @@
       $('vis-label').textContent = state.createIsPublic ? 'Public' : 'Private';
     });
 
-    // Create room
     $('btn-create-room').addEventListener('click', () => {
       sound.unlock();
       sound.playClick();
-      const name = getPlayerName();
       network.send({
         type: 'create_room',
-        name,
+        name: getPlayerName(),
         avatar: state.selectedAvatar,
         isPublic: state.createIsPublic
       });
     });
 
-    // Join room by code
     inputRoomCode.addEventListener('input', () => {
       inputRoomCode.value = inputRoomCode.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     });
@@ -248,6 +300,14 @@
     $('btn-copy-code').addEventListener('click', copyRoomCode);
     $('btn-hud-copy-code').addEventListener('click', copyRoomCode);
     $('btn-copy-invite').addEventListener('click', copyInviteLink);
+
+    $('btn-cycle-mode').addEventListener('click', () => {
+      if (!isHost() || !state.room) return;
+      sound.playSelect();
+      const cur = state.room.settings.mode || 'classic';
+      const next = MODE_ORDER[(MODE_ORDER.indexOf(cur) + 1) % MODE_ORDER.length];
+      network.send({ type: 'update_settings', settings: { mode: next } });
+    });
 
     $('toggle-stacking').addEventListener('click', () => {
       if (!isHost()) return;
@@ -306,7 +366,7 @@
     $('btn-game-leave').addEventListener('click', leaveRoom);
 
     $('btn-draw-pile').addEventListener('click', () => {
-      if (!state.room || state.room.phase !== 'playing') return;
+      if (!state.room || state.room.phase !== 'playing' || state.room.mode === 'liar') return;
       if (state.room.currentPlayerId !== state.room.youId) return;
       if (state.room.drawnCardUid) return;
       sound.playClick();
@@ -330,7 +390,32 @@
       if (state.room) renderHand(state.room);
     });
 
-    // Emote menu
+    // Liar mode buttons
+    $('btn-liar-throw').addEventListener('click', () => {
+      if (!state.room || state.room.mode !== 'liar' || !state.room.liar) return;
+      if (state.liarSelectedUids.size === 0) return;
+      const claim = state.room.liar.mustChooseClaim
+        ? state.liarChosenClaim
+        : state.room.liar.activeClaim;
+      network.send({
+        type: 'liar_throw',
+        cardUids: Array.from(state.liarSelectedUids),
+        claim
+      });
+      state.liarSelectedUids.clear();
+    });
+
+    $('btn-vote-liar').addEventListener('click', () => {
+      sound.playClick();
+      network.send({ type: 'liar_vote', action: 'liar' });
+    });
+
+    $('btn-vote-skip').addEventListener('click', () => {
+      sound.playClick();
+      network.send({ type: 'liar_vote', action: 'skip' });
+    });
+
+    // Emotes
     $('btn-emote-toggle').addEventListener('click', (e) => {
       e.stopPropagation();
       sound.playClick();
@@ -350,27 +435,12 @@
       });
     });
 
-    // Wild color picker
-    document.querySelectorAll('[data-pick-color]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const color = btn.dataset.pickColor;
-        const uid = state.pendingWildCardUid;
-        state.pendingWildCardUid = null;
-        $('modal-wild').classList.add('hidden');
-        if (uid) {
-          sound.playColorPick(color);
-          network.send({ type: 'play_card', cardUid: uid, chosenColor: color });
-        }
-      });
-    });
-
     $('btn-cancel-wild').addEventListener('click', () => {
       sound.playClick();
       state.pendingWildCardUid = null;
       $('modal-wild').classList.add('hidden');
     });
 
-    // Results buttons
     $('btn-results-rematch').addEventListener('click', () => {
       sound.playClick();
       confetti.stop();
@@ -383,7 +453,6 @@
       network.send({ type: 'return_lobby' });
     });
 
-    // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       if (e.key === 'Escape') {
@@ -393,22 +462,22 @@
         state.pendingWildCardUid = null;
       }
       if (state.view !== 'game' || !state.room || state.room.phase !== 'playing') return;
-      if (e.key.toLowerCase() === 'u') {
-        const you = getSelf();
-        if (you && you.hand && you.hand.length <= 2 && !you.calledUno) {
-          sound.playUnoCall();
-          network.send({ type: 'call_uno' });
+      if (state.room.mode !== 'liar') {
+        if (e.key.toLowerCase() === 'u') {
+          const you = getSelf();
+          if (you && you.hand && you.hand.length <= 2 && !you.calledUno) {
+            sound.playUnoCall();
+            network.send({ type: 'call_uno' });
+          }
         }
-      }
-      if (e.key === ' ') {
-        e.preventDefault();
-        if (state.room.currentPlayerId === state.room.youId && !state.room.drawnCardUid) {
-          network.send({ type: 'draw_card' });
+        if (e.key === ' ') {
+          e.preventDefault();
+          if (state.room.currentPlayerId === state.room.youId && !state.room.drawnCardUid) {
+            network.send({ type: 'draw_card' });
+          }
         }
       }
     });
-
-    window.addEventListener('resize', () => confetti.resize());
   }
 
   function getPlayerName() {
@@ -439,9 +508,13 @@
     sessionStorage.removeItem('uno_player_token');
     state.room = null;
     state.discardHistory = [];
+    state.liarSelectedUids.clear();
+    state.lastRevealKey = null;
     network.send({ type: 'leave_room' });
     switchView('home');
     appShell.dataset.activeColor = 'emerald';
+    appShell.dataset.side = 'light';
+    appShell.dataset.mode = 'classic';
   }
 
   function copyRoomCode() {
@@ -493,11 +566,11 @@
     if (next !== 'game') {
       $('modal-wild').classList.add('hidden');
       $('modal-results').classList.add('hidden');
+      $('modal-liar-reveal').classList.add('hidden');
       $('emote-popover').classList.add('hidden');
     }
   }
 
-  // --- WebSocket Handling ---
   function handleConnStatus(status) {
     connDot.classList.remove('is-connecting', 'is-disconnected');
     if (status === 'connecting') connDot.classList.add('is-connecting');
@@ -554,7 +627,6 @@
     }
   }
 
-  // --- Open Rooms Browser ---
   function renderOpenRooms(rooms) {
     if (!rooms.length) {
       openRoomsList.innerHTML = `<div class="empty-rooms">No open tables yet — create one to start a 5-player match.</div>`;
@@ -564,13 +636,14 @@
     openRoomsList.innerHTML = rooms
       .map((r) => {
         const pips = Array.from({ length: r.maxPlayers }, (_, i) => `<span class="seat-pip ${i < r.playerCount ? 'filled' : ''}"></span>`).join('');
+        const modeTag = MODE_LABELS[r.mode] || 'Classic';
         return `<div class="room-row">
           <div class="room-row-info">
             <span class="room-row-title">${escapeHtml(r.hostName)}'s Table</span>
             <span class="room-row-meta">
               <span class="seat-pips">${pips}</span>
               <span>${r.playerCount}/${r.maxPlayers}</span>
-              <span>${r.stacking ? 'Stacking' : 'Classic'}</span>
+              <span>${modeTag}</span>
             </span>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" data-join-code="${r.code}">Join</button>
@@ -592,31 +665,46 @@
     });
   }
 
-  // --- Apply Room State ---
   function applyRoomState(room, fxList = null) {
     const prevTopUid = state.lastTopCardUid;
     const prevTurnId = state.lastTurnPlayerId;
     const prevPhase = state.room ? state.room.phase : null;
+    const prevSide = state.lastSide;
+    const mode = room.mode || (room.settings && room.settings.mode) || 'classic';
 
     if (room.serverNow) {
       state.clientServerOffset = room.serverNow - Date.now();
     }
 
-    // Track slight messy pile history for discarded cards
-    if (room.topCard && room.topCard.uid !== prevTopUid) {
-      if (state.room && state.room.topCard) {
+    if (mode !== 'liar' && room.topCard && room.topCard.uid !== prevTopUid) {
+      if (state.room && state.room.topCard && room.side === prevSide) {
         state.discardHistory.push({
           card: state.room.topCard,
           rot: (Math.random() - 0.5) * 18
         });
         if (state.discardHistory.length > 3) state.discardHistory.shift();
+      } else if (room.side !== prevSide) {
+        state.discardHistory = [];
       }
     }
     if (room.phase === 'lobby' || (prevPhase !== 'playing' && room.phase === 'playing')) {
       state.discardHistory = [];
+      state.liarSelectedUids.clear();
+      state.lastRevealKey = null;
+    }
+
+    // Drop any liar selected uids that are no longer in player's hand
+    if (mode === 'liar') {
+      const you = room.players.find((p) => p.id === room.youId);
+      const handSet = new Set(you && you.hand ? you.hand.map((c) => c.uid) : []);
+      for (const uid of Array.from(state.liarSelectedUids)) {
+        if (!handSet.has(uid)) state.liarSelectedUids.delete(uid);
+      }
     }
 
     state.room = room;
+    appShell.dataset.mode = mode;
+    appShell.dataset.side = mode === 'flip' ? (room.side || 'light') : 'light';
 
     if (room.phase === 'lobby') {
       switchView('lobby');
@@ -624,21 +712,22 @@
       renderLobby(room);
     } else {
       if (state.view !== 'game') switchView('game');
-      appShell.dataset.activeColor = room.currentColor || 'emerald';
+      appShell.dataset.activeColor = mode === 'liar' ? 'emerald' : (room.currentColor || 'emerald');
       renderGameTable(room, prevTopUid);
 
       if (room.phase === 'finished') {
+        $('modal-liar-reveal').classList.add('hidden');
         renderResultsModal(room);
       } else {
         $('modal-results').classList.add('hidden');
         confetti.stop();
       }
 
-      // Notify player gently when it becomes their turn
       if (
         room.phase === 'playing' &&
         room.currentPlayerId === room.youId &&
-        prevTurnId !== room.youId
+        prevTurnId !== room.youId &&
+        (!room.liar || room.liar.subPhase === 'play')
       ) {
         sound.playYourTurn();
         state.lastTickSecond = null;
@@ -647,24 +736,26 @@
 
     state.lastTopCardUid = room.topCard ? room.topCard.uid : null;
     state.lastTurnPlayerId = room.currentPlayerId;
+    state.lastSide = room.side || 'light';
 
     if (fxList && fxList.length > 0) {
       processFxEvents(fxList);
     }
   }
 
-  // --- Render Lobby ---
   function renderLobby(room) {
     $('lobby-room-code').textContent = room.code;
     $('lobby-seat-count').textContent = `${room.players.length} / ${room.maxPlayers}`;
     const host = isHost();
+    const mode = room.settings.mode || 'classic';
 
+    $('lobby-mode-title').textContent = MODE_TITLES[mode] || 'CLASSIC TABLE';
     $('lobby-status-text').textContent =
       room.players.length < 2
         ? 'Invite friends or add AI bots (at least 2 seats to start)'
         : host
-        ? `${room.players.length} seated — ready to deal whenever you are`
-        : 'Waiting for the host to start the match';
+        ? `${room.players.length} seated — Mode: ${MODE_LABELS[mode]}`
+        : `Waiting for host · Mode: ${MODE_LABELS[mode]}`;
 
     const seatsEl = $('lobby-seats');
     const items = [];
@@ -709,7 +800,18 @@
       });
     });
 
-    // Settings toggles
+    // Mode toggle button
+    const modeBtn = $('btn-cycle-mode');
+    modeBtn.dataset.mode = mode;
+    modeBtn.disabled = !host;
+    $('label-game-mode').textContent = MODE_LABELS[mode] || 'Classic';
+
+    // Show/hide classic-specific toggles cleanly
+    const isLiar = mode === 'liar';
+    $('toggle-stacking').classList.toggle('hidden', isLiar);
+    $('toggle-draw-until').classList.toggle('hidden', isLiar);
+    $('label-stacking').textContent = mode === 'flip' ? 'Stack +1/+2/+5' : 'Stack +2 / +4';
+
     $('toggle-stacking').setAttribute('aria-pressed', String(room.settings.stacking));
     $('toggle-draw-until').setAttribute('aria-pressed', String(room.settings.drawUntilPlayable));
     $('toggle-lobby-public').setAttribute('aria-pressed', String(room.isPublic));
@@ -733,7 +835,6 @@
     }
   }
 
-  // --- Render Game Table ---
   function getSeatPositions(count) {
     if (count === 1) return ['pos-top'];
     if (count === 2) return ['pos-top-left', 'pos-top-right'];
@@ -741,69 +842,28 @@
     return ['pos-left-low', 'pos-top-left', 'pos-top-right', 'pos-right-low'];
   }
 
-  function renderGameTable(room, prevTopUid) {
-    $('hud-room-code').textContent = room.code;
-    $('hud-round').textContent = room.roundNumber || 1;
-    $('action-ticker').textContent = room.lastActionText || 'Game in progress';
-
-    // Direction orbit
-    const orbit = $('direction-orbit');
-    orbit.dataset.dir = String(room.direction || 1);
-
-    // Draw deck
-    $('deck-top').innerHTML = window.UnoCards.renderCardBackHTML('lg');
-    $('deck-count').textContent = room.deckCount;
-    const isMyTurn = room.phase === 'playing' && room.currentPlayerId === room.youId;
-    const drawBtn = $('btn-draw-pile');
-    drawBtn.disabled = !isMyTurn || Boolean(room.drawnCardUid);
-    drawBtn.classList.toggle('can-draw', isMyTurn && !room.drawnCardUid);
-    drawBtn.classList.toggle('is-penalty', isMyTurn && room.pendingDraw > 0);
-    $('deck-cta').textContent = room.pendingDraw > 0 ? `DRAW +${room.pendingDraw}` : 'DRAW';
-
-    // Pending draw banner
-    const pdb = $('pending-draw-banner');
-    if (room.pendingDraw > 0) {
-      pdb.classList.remove('hidden');
-      $('pdb-value').textContent = `+${room.pendingDraw}`;
-    } else {
-      pdb.classList.add('hidden');
-    }
-
-    // Discard pile underlay + top card
-    $('discard-underlay').innerHTML = state.discardHistory
-      .map(
-        (h) =>
-          `<div style="position:absolute;inset:0;transform:rotate(${h.rot}deg)">${window.UnoCards.renderCardHTML(h.card, { size: 'lg' })}</div>`
-      )
-      .join('');
-
-    const isNewTop = room.topCard && room.topCard.uid !== prevTopUid;
-    $('discard-top').innerHTML = window.UnoCards.renderCardHTML(room.topCard, {
-      size: 'lg',
-      extraClass: isNewTop ? 'is-landed' : ''
-    });
-
-    const acb = $('active-color-badge');
-    acb.dataset.color = room.currentColor || 'red';
-    $('active-color-name').textContent = (room.currentColor || 'red').toUpperCase();
-
-    // Opponents ordered clockwise starting from your next neighbor
+  function renderOpponents(room) {
+    const isLiar = room.mode === 'liar';
     const youIndex = room.players.findIndex((p) => p.id === room.youId);
     const opponents = [];
     for (let offset = 1; offset < room.players.length; offset++) {
       opponents.push(room.players[(youIndex + offset) % room.players.length]);
     }
     const positions = getSeatPositions(opponents.length);
-
     const oppLayer = $('opponents-layer');
+
     oppLayer.innerHTML = opponents
       .map((p, idx) => {
-        const isActive = room.phase === 'playing' && room.currentPlayerId === p.id;
+        const isActive =
+          room.phase === 'playing' &&
+          (!isLiar || (room.liar && room.liar.subPhase === 'play')) &&
+          room.currentPlayerId === p.id;
         const miniCount = Math.min(p.cardCount, 5);
         const miniCards = Array.from({ length: miniCount }, () => `<span class="opp-mini-card"></span>`).join('');
         return `<div class="opponent-seat ${positions[idx]} ${isActive ? 'is-active' : ''} ${!p.connected ? 'is-disconnected' : ''}" data-seat-player="${p.id}" style="--seat-color:${p.accent}">
           <div class="opp-card">
-            ${p.calledUno && p.cardCount === 1 ? `<span class="opp-uno-badge">UNO!</span>` : ''}
+            ${!isLiar && p.calledUno && p.cardCount === 1 ? `<span class="opp-uno-badge">UNO!</span>` : ''}
+            ${isLiar && room.liar && room.liar.subPhase === 'vote' && p.votedSkip ? `<span class="opp-skip-badge">SKIP</span>` : ''}
             <div class="seat-avatar-wrap">
               <svg class="timer-ring" viewBox="0 0 60 60">
                 <circle class="tr-bg" cx="30" cy="30" r="27"/>
@@ -822,7 +882,7 @@
               </div>
             </div>
           </div>
-          ${p.canCatch ? `<button type="button" class="btn-catch-uno" data-catch="${p.id}">CATCH!</button>` : ''}
+          ${!isLiar && p.canCatch ? `<button type="button" class="btn-catch-uno" data-catch="${p.id}">CATCH!</button>` : ''}
         </div>`;
       })
       .join('');
@@ -833,8 +893,81 @@
         network.send({ type: 'catch_uno', targetId: btn.dataset.catch });
       });
     });
+  }
 
-    // Self badge & controls
+  function renderGameTable(room, prevTopUid) {
+    const mode = room.mode || 'classic';
+    const isLiar = mode === 'liar';
+    const isFlip = mode === 'flip';
+
+    $('hud-room-code').textContent = room.code;
+    $('hud-round').textContent = room.roundNumber || 1;
+    $('hud-mode-label').textContent = isFlip
+      ? `FLIP · ${(room.side || 'light').toUpperCase()}`
+      : mode.toUpperCase();
+    $('action-ticker').textContent = room.lastActionText || 'Game in progress';
+
+    // Switch arena & bottom controls by mode
+    $('center-arena').classList.toggle('hidden', isLiar);
+    $('liar-center-arena').classList.toggle('hidden', !isLiar);
+    $('dock-classic-controls').classList.toggle('hidden', isLiar);
+    $('dock-liar-controls').classList.toggle('hidden', !isLiar);
+
+    renderOpponents(room);
+
+    if (isLiar) {
+      renderLiarTable(room);
+    } else {
+      renderClassicOrFlipTable(room, prevTopUid);
+    }
+
+    renderHand(room);
+  }
+
+  function renderClassicOrFlipTable(room, prevTopUid) {
+    const isFlip = room.mode === 'flip';
+    const side = isFlip ? (room.side || 'light') : 'light';
+
+    const sidePill = $('side-indicator-pill');
+    sidePill.classList.toggle('hidden', !isFlip);
+    sidePill.textContent = side === 'dark' ? 'DARK SIDE' : 'LIGHT SIDE';
+
+    $('direction-orbit').dataset.dir = String(room.direction || 1);
+    $('deck-top').innerHTML = window.UnoCards.renderCardBackHTML('lg', side);
+    $('deck-count').textContent = room.deckCount;
+
+    const isMyTurn = room.phase === 'playing' && room.currentPlayerId === room.youId;
+    const drawBtn = $('btn-draw-pile');
+    drawBtn.disabled = !isMyTurn || Boolean(room.drawnCardUid);
+    drawBtn.classList.toggle('can-draw', isMyTurn && !room.drawnCardUid);
+    drawBtn.classList.toggle('is-penalty', isMyTurn && room.pendingDraw > 0);
+    $('deck-cta').textContent = room.pendingDraw > 0 ? `DRAW +${room.pendingDraw}` : 'DRAW';
+
+    const pdb = $('pending-draw-banner');
+    if (room.pendingDraw > 0) {
+      pdb.classList.remove('hidden');
+      $('pdb-value').textContent = `+${room.pendingDraw}`;
+    } else {
+      pdb.classList.add('hidden');
+    }
+
+    $('discard-underlay').innerHTML = state.discardHistory
+      .map(
+        (h) =>
+          `<div style="position:absolute;inset:0;transform:rotate(${h.rot}deg)">${window.UnoCards.renderCardHTML(h.card, { size: 'lg' })}</div>`
+      )
+      .join('');
+
+    const isNewTop = room.topCard && room.topCard.uid !== prevTopUid;
+    $('discard-top').innerHTML = window.UnoCards.renderCardHTML(room.topCard, {
+      size: 'lg',
+      extraClass: isNewTop ? 'is-landed' : ''
+    });
+
+    const acb = $('active-color-badge');
+    acb.dataset.color = room.currentColor || 'red';
+    $('active-color-name').textContent = (room.currentColor || 'red').toUpperCase();
+
     const you = getSelf();
     if (you) {
       $('self-avatar-wrap').style.setProperty('--seat-color', you.accent);
@@ -849,10 +982,8 @@
           : 'Your turn!'
         : `Waiting...`;
 
-      // Pass button
       $('btn-pass-turn').classList.toggle('hidden', !(isMyTurn && room.drawnCardUid));
 
-      // UNO button
       const unoBtn = $('btn-call-uno');
       const canCall = room.phase === 'playing' && you.hand && you.hand.length <= 2 && !you.calledUno;
       const isSafe = you.calledUno && you.hand && you.hand.length <= 2;
@@ -860,8 +991,166 @@
       unoBtn.classList.toggle('is-ready', canCall);
       unoBtn.classList.toggle('is-safe', isSafe);
     }
+  }
 
-    renderHand(room);
+  function renderLiarTable(room) {
+    const liar = room.liar;
+    if (!liar) return;
+
+    const isMyTurn = room.phase === 'playing' && liar.subPhase === 'play' && room.currentPlayerId === room.youId;
+
+    // Claim banner
+    if (liar.mustChooseClaim) {
+      $('lcb-kicker').textContent = isMyTurn ? 'PICK NEW CLAIM' : 'NEW ROUND';
+      $('lcb-num').textContent = isMyTurn ? state.liarChosenClaim : '?';
+    } else {
+      $('lcb-kicker').textContent = 'ACTIVE CLAIM';
+      $('lcb-num').textContent = liar.activeClaim !== null ? liar.activeClaim : '?';
+    }
+
+    // Face-down pile
+    const stackEl = $('liar-pile-stack');
+    if (liar.tableCount === 0) {
+      stackEl.innerHTML = `<div class="liar-pile-empty">Empty</div>`;
+    } else {
+      const show = Math.min(liar.tableCount, 5);
+      stackEl.innerHTML = Array.from({ length: show }, (_, i) => {
+        const rot = ((i * 7) % 14) - 7;
+        const off = i * -2;
+        return `<div style="position:absolute;transform:translate(${off}px,${off}px) rotate(${rot}deg)">${window.UnoCards.renderCardBackHTML('lg', 'light')}</div>`;
+      }).join('');
+    }
+    $('liar-pile-count').textContent = `${liar.tableCount} ON TABLE`;
+
+    // Last throw banner
+    const ltEl = $('liar-last-throw');
+    if (liar.lastThrow && liar.subPhase === 'vote') {
+      ltEl.classList.remove('hidden');
+      ltEl.textContent = `${liar.lastThrow.playerName} threw ${liar.lastThrow.count}× [${liar.lastThrow.claim}]`;
+    } else {
+      ltEl.classList.add('hidden');
+    }
+
+    // Vote bar (LIAR! / SKIP)
+    const voteBar = $('liar-vote-bar');
+    const voteStatus = $('liar-vote-status');
+    if (liar.subPhase === 'vote') {
+      voteBar.classList.toggle('hidden', !liar.canVote);
+      voteStatus.classList.remove('hidden');
+      voteStatus.textContent = liar.canVote
+        ? `${liar.skipCount}/${liar.eligibleVoters} skipped — call LIAR or SKIP`
+        : liar.hasVotedSkip
+        ? `You skipped (${liar.skipCount}/${liar.eligibleVoters})`
+        : `Waiting for opponents (${liar.skipCount}/${liar.eligibleVoters} skipped)...`;
+    } else {
+      voteBar.classList.add('hidden');
+      voteStatus.classList.add('hidden');
+    }
+
+    // Claim picker & throw button
+    const picker = $('liar-claim-picker');
+    picker.classList.toggle('hidden', !(isMyTurn && liar.mustChooseClaim));
+    updateLiarThrowButton(room);
+
+    // Self badge
+    const you = getSelf();
+    if (you) {
+      $('self-avatar-wrap').style.setProperty('--seat-color', you.accent);
+      $('self-avatar').innerHTML = window.UnoCards.renderAvatarSVG(you.avatar);
+      $('self-name').textContent = you.name;
+      $('self-badge').classList.toggle('is-active', isMyTurn);
+      $('self-turn-hint').textContent =
+        liar.subPhase === 'vote'
+          ? liar.canVote
+            ? 'Vote LIAR or SKIP!'
+            : 'Voting...'
+          : liar.subPhase === 'reveal'
+          ? 'Revealing cards...'
+          : isMyTurn
+          ? liar.mustChooseClaim
+            ? 'Pick claim & throw!'
+            : `Throw as [${liar.activeClaim}]`
+          : 'Waiting...';
+    }
+
+    // Dramatic 3D Reveal Modal
+    const revealModal = $('modal-liar-reveal');
+    if (liar.subPhase === 'reveal' && liar.reveal) {
+      const r = liar.reveal;
+      const key = `${r.throwerId}_${r.challengerId}_${r.totalPickedUp}_${r.isTruth}`;
+      revealModal.classList.remove('hidden');
+      if (state.lastRevealKey !== key) {
+        state.lastRevealKey = key;
+        renderLiarRevealOverlay(r);
+      }
+    } else {
+      revealModal.classList.add('hidden');
+      state.lastRevealKey = null;
+    }
+  }
+
+  function updateLiarThrowButton(room) {
+    const liar = room.liar;
+    if (!liar) return;
+    const isMyTurn = room.phase === 'playing' && liar.subPhase === 'play' && room.currentPlayerId === room.youId;
+    const btn = $('btn-liar-throw');
+    const lbl = $('liar-throw-label');
+    const count = state.liarSelectedUids.size;
+    btn.disabled = !isMyTurn || count === 0;
+    if (!isMyTurn) {
+      lbl.textContent = liar.subPhase === 'vote' ? 'Voting...' : 'Wait Turn';
+    } else if (count === 0) {
+      lbl.textContent = 'Select Cards';
+    } else {
+      const claim = liar.mustChooseClaim ? state.liarChosenClaim : liar.activeClaim;
+      lbl.textContent = `Throw ${count} as [${claim}]`;
+    }
+  }
+
+  function renderLiarRevealOverlay(r) {
+    const card = $('liar-reveal-card');
+    card.classList.toggle('is-truth', r.isTruth);
+    card.classList.toggle('is-lie', !r.isTruth);
+    $('reveal-kicker').textContent = `${r.challengerName.toUpperCase()} CALLED LIAR!`;
+    $('reveal-verdict').textContent = r.isTruth ? 'TRUTH!' : 'CAUGHT LYING!';
+    $('reveal-sub').textContent = r.isTruth
+      ? `${r.throwerName} told the truth — ${r.challengerName} picks up all ${r.totalPickedUp} cards!`
+      : `${r.throwerName} was bluffing — picks up all ${r.totalPickedUp} cards!`;
+    $('reveal-last-label').textContent = `${r.throwerName}'s Throw (Claimed ${r.claim})`;
+
+    const lastWrap = $('reveal-last-cards');
+    lastWrap.innerHTML = r.lastCards
+      .map((c) => window.UnoCards.renderRevealCardHTML(c, 'md', c.matches ? 'is-match' : 'is-mismatch'))
+      .join('');
+
+    const prevSec = $('reveal-prev-section');
+    const prevWrap = $('reveal-prev-cards');
+    if (r.previousCards && r.previousCards.length > 0) {
+      prevSec.classList.remove('hidden');
+      prevWrap.innerHTML = r.previousCards
+        .slice(0, 14)
+        .map((c) => window.UnoCards.renderRevealCardHTML(c, 'sm'))
+        .join('');
+    } else {
+      prevSec.classList.add('hidden');
+    }
+
+    // Staggered 3D card flip reveals!
+    const lastEls = lastWrap.querySelectorAll('.reveal-card-3d');
+    lastEls.forEach((el, i) => {
+      setTimeout(() => {
+        el.classList.add('is-flipped');
+        sound.playCardSnap();
+      }, 260 + i * 220);
+    });
+
+    const prevEls = prevWrap.querySelectorAll('.reveal-card-3d');
+    const prevBaseDelay = 260 + lastEls.length * 220 + 260;
+    prevEls.forEach((el, i) => {
+      setTimeout(() => {
+        el.classList.add('is-flipped');
+      }, prevBaseDelay + i * 70);
+    });
   }
 
   function renderHand(room) {
@@ -872,9 +1161,15 @@
       return;
     }
 
+    const isLiar = room.mode === 'liar';
     let cards = you.hand.slice();
     if (state.sortedMode) {
       cards.sort((a, b) => {
+        if (isLiar) {
+          const vd = (VALUE_ORDER[a.value] ?? 99) - (VALUE_ORDER[b.value] ?? 99);
+          if (vd !== 0) return vd;
+          return (COLOR_ORDER[a.color] ?? 9) - (COLOR_ORDER[b.color] ?? 9);
+        }
         const cd = (COLOR_ORDER[a.color] ?? 9) - (COLOR_ORDER[b.color] ?? 9);
         if (cd !== 0) return cd;
         return (VALUE_ORDER[a.value] ?? 99) - (VALUE_ORDER[b.value] ?? 99);
@@ -882,7 +1177,10 @@
     }
 
     const playableSet = new Set(you.playableUids || []);
-    const isMyTurn = room.phase === 'playing' && room.currentPlayerId === room.youId;
+    const isMyTurn = isLiar
+      ? room.phase === 'playing' && room.liar && room.liar.subPhase === 'play' && room.currentPlayerId === room.youId
+      : room.phase === 'playing' && room.currentPlayerId === room.youId;
+
     const n = cards.length;
     const isCompactLandscape = window.innerHeight <= 520 && window.innerWidth > window.innerHeight;
     const dockChrome = isCompactLandscape ? 255 : 430;
@@ -900,19 +1198,21 @@
 
     tray.innerHTML = cards
       .map((c, idx) => {
-        const norm = n > 1 ? (idx / (n - 1)) * 2 - 1 : 0; // -1 to 1
+        const norm = n > 1 ? (idx / (n - 1)) * 2 - 1 : 0;
         const rot = n > 1 ? norm * Math.min(isCompactLandscape ? 9 : 13, n * (isCompactLandscape ? 1.0 : 1.35)) : 0;
         const arcY = Math.abs(norm) * Math.abs(norm) * Math.min(isCompactLandscape ? 5 : 10, n * (isCompactLandscape ? 0.7 : 1.2));
-        const playable = isMyTurn && playableSet.has(c.uid);
-        const unplayable = isMyTurn && !playable;
-        const justDrawn = isMyTurn && room.drawnCardUid === c.uid;
-        return `<div class="hand-card-slot" style="--fan-rot:${rot.toFixed(2)}deg;--fan-y:${arcY.toFixed(1)}px;--z:${idx + 1}">
+        const selected = isLiar && state.liarSelectedUids.has(c.uid);
+        const playable = isLiar ? isMyTurn : (isMyTurn && playableSet.has(c.uid));
+        const unplayable = !isLiar && isMyTurn && !playable;
+        const justDrawn = !isLiar && isMyTurn && room.drawnCardUid === c.uid;
+        return `<div class="hand-card-slot ${selected ? 'is-slot-selected' : ''}" style="--fan-rot:${rot.toFixed(2)}deg;--fan-y:${arcY.toFixed(1)}px;--z:${idx + 1}">
           ${window.UnoCards.renderCardHTML(c, {
             size: 'md',
             interactive: true,
-            playable,
+            playable: isLiar ? false : playable,
             unplayable,
-            justDrawn
+            justDrawn,
+            selected
           })}
         </div>`;
       })
@@ -924,6 +1224,30 @@
         const uid = el.dataset.uid;
         const card = you.hand.find((c) => c.uid === uid);
         if (!card) return;
+
+        if (isLiar) {
+          if (!isMyTurn) {
+            sound.playError();
+            return;
+          }
+          if (state.liarSelectedUids.has(uid)) {
+            state.liarSelectedUids.delete(uid);
+            sound.playClick();
+          } else {
+            if (state.liarSelectedUids.size >= 4) {
+              sound.playError();
+              showToast('You can throw up to 4 cards at once.');
+              return;
+            }
+            state.liarSelectedUids.add(uid);
+            sound.playSelect();
+          }
+          renderHand(room);
+          updateLiarThrowButton(room);
+          return;
+        }
+
+        // Classic & Flip single-card play
         if (!isMyTurn || !playableSet.has(uid)) {
           sound.playError();
           el.animate(
@@ -938,10 +1262,11 @@
           return;
         }
 
-        if (card.value === 'wild' || card.value === 'wild4') {
+        if (['wild', 'wild4', 'wild2', 'wild_color'].includes(card.value)) {
           sound.playWild();
           state.pendingWildCardUid = card.uid;
-          $('modal-wild').classList.remove('hidden');
+          const colors = room.activeColors || ['red', 'yellow', 'green', 'blue'];
+          openWildColorPicker(colors, room.side === 'dark');
           return;
         }
 
@@ -950,20 +1275,19 @@
     });
   }
 
-  // --- Turn Timer Loop ---
   function startTimerLoop() {
     const circumference = 169.6;
     const tick = () => {
       if (state.room && state.room.phase === 'playing' && state.room.turnDeadline) {
-        const durationMs = (state.room.settings.turnTimerSec || 25) * 1000;
+        const isVote = state.room.liar && state.room.liar.subPhase === 'vote';
+        const durationMs = isVote ? 10000 : (state.room.settings.turnTimerSec || 25) * 1000;
         const now = Date.now() + state.clientServerOffset;
         const remaining = Math.max(0, state.room.turnDeadline - now);
         const pct = remaining / durationMs;
         const offset = circumference * (1 - pct);
-        const urgent = remaining <= 5500;
+        const urgent = remaining <= (isVote ? 3500 : 5500);
 
-        // Tick audio warning on your turn
-        if (state.room.currentPlayerId === state.room.youId && remaining > 0 && remaining <= 5000) {
+        if (!isVote && state.room.currentPlayerId === state.room.youId && remaining > 0 && remaining <= 5000) {
           const sec = Math.ceil(remaining / 1000);
           if (sec !== state.lastTickSecond) {
             state.lastTickSecond = sec;
@@ -973,7 +1297,7 @@
 
         document.querySelectorAll('[data-timer-for]').forEach((circle) => {
           const pid = circle.dataset.timerFor;
-          if (pid === state.room.currentPlayerId) {
+          if (!isVote && pid === state.room.currentPlayerId) {
             circle.style.strokeDashoffset = String(offset);
             circle.classList.toggle('is-urgent', urgent);
           } else {
@@ -983,7 +1307,7 @@
         });
 
         const selfRing = $('self-timer-fg');
-        if (state.room.currentPlayerId === state.room.youId) {
+        if (!isVote && state.room.currentPlayerId === state.room.youId) {
           selfRing.style.strokeDashoffset = String(offset);
           selfRing.classList.toggle('is-urgent', urgent);
         } else {
@@ -996,15 +1320,16 @@
     tick();
   }
 
-  // --- FX & Animations ---
   function getAnchorPoint(playerId) {
     if (!state.room) return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     if (playerId === 'deck') {
-      const r = $('btn-draw-pile').getBoundingClientRect();
+      const el = state.room.mode === 'liar' ? $('liar-pile-wrap') : $('btn-draw-pile');
+      const r = el.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }
     if (playerId === 'discard') {
-      const r = $('discard-anchor').getBoundingClientRect();
+      const el = state.room.mode === 'liar' ? $('liar-pile-wrap') : $('discard-anchor');
+      const r = el.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }
     if (playerId === state.room.youId) {
@@ -1022,9 +1347,10 @@
   function spawnFlyingCard(fromPt, toPt, cardObj = null, delayMs = 0) {
     const el = document.createElement('div');
     el.className = 'flying-card';
+    const side = state.room && state.room.side ? state.room.side : 'light';
     el.innerHTML = cardObj
       ? window.UnoCards.renderCardHTML(cardObj, { size: 'sm' })
-      : window.UnoCards.renderCardBackHTML('sm');
+      : window.UnoCards.renderCardBackHTML('sm', side);
     fxLayer.appendChild(el);
 
     const rotStart = (Math.random() - 0.5) * 24;
@@ -1065,7 +1391,11 @@
       red: 'rgba(224, 51, 45, 0.55)',
       yellow: 'rgba(246, 181, 30, 0.52)',
       green: 'rgba(28, 156, 83, 0.55)',
-      blue: 'rgba(30, 111, 217, 0.55)'
+      blue: 'rgba(30, 111, 217, 0.55)',
+      pink: 'rgba(225, 38, 135, 0.6)',
+      teal: 'rgba(14, 165, 160, 0.58)',
+      purple: 'rgba(139, 63, 224, 0.6)',
+      orange: 'rgba(242, 116, 24, 0.58)'
     };
     const wave = $('color-wave');
     wave.style.background = `radial-gradient(circle, ${palette[color] || palette.red} 0%, transparent 72%)`;
@@ -1078,6 +1408,15 @@
     appShell.classList.remove('screen-shake');
     void appShell.offsetWidth;
     appShell.classList.add('screen-shake');
+  }
+
+  function triggerFlipAnimation() {
+    [$('hand-tray'), $('deck-stack'), $('discard-anchor')].forEach((el) => {
+      if (!el) return;
+      el.classList.remove('is-flipping-3d');
+      void el.offsetWidth;
+      el.classList.add('is-flipping-3d');
+    });
   }
 
   function processFxEvents(fxList) {
@@ -1126,12 +1465,28 @@
           spawnStamp('SKIPPED!', getAnchorPoint(evt.targetId), 'red');
           break;
         }
+        case 'skip_all': {
+          sound.playSkipAll();
+          spawnStamp('SKIP ALL!', getAnchorPoint(evt.byId), 'gold');
+          break;
+        }
         case 'reverse': {
           sound.playReverse();
           const orbit = $('direction-orbit');
           orbit.classList.add('is-flash');
           setTimeout(() => orbit.classList.remove('is-flash'), 650);
           spawnStamp('REVERSE!', { x: window.innerWidth / 2, y: window.innerHeight * 0.44 }, 'gold');
+          break;
+        }
+        case 'flip_side': {
+          sound.playFlip(evt.side === 'dark');
+          triggerFlipAnimation();
+          triggerColorWave(evt.side === 'dark' ? 'pink' : 'teal');
+          spawnStamp(
+            evt.side === 'dark' ? 'DARK SIDE!' : 'LIGHT SIDE!',
+            { x: window.innerWidth / 2, y: window.innerHeight * 0.4 },
+            evt.side === 'dark' ? 'red' : 'gold'
+          );
           break;
         }
         case 'wild_color': {
@@ -1155,6 +1510,43 @@
           spawnFlyingCard(deckPt, pt, null, 0);
           spawnFlyingCard(deckPt, pt, null, 90);
           spawnStamp('CAUGHT +2!', pt, 'red');
+          break;
+        }
+        case 'liar_open': {
+          sound.playCardSnap();
+          spawnStamp(`OPEN: ${evt.claim}`, { x: window.innerWidth / 2, y: window.innerHeight * 0.36 }, 'gold');
+          break;
+        }
+        case 'liar_throw': {
+          sound.playLiarThrow(evt.count || 1);
+          const from = getAnchorPoint(evt.playerId);
+          for (let i = 0; i < Math.min(evt.count || 1, 4); i++) {
+            spawnFlyingCard(from, discardPt, null, i * 75);
+          }
+          break;
+        }
+        case 'liar_all_skip': {
+          sound.playSkipAll();
+          spawnStamp('ALL SKIPPED!', { x: window.innerWidth / 2, y: window.innerHeight * 0.38 }, 'gold');
+          break;
+        }
+        case 'liar_reveal': {
+          if (evt.isTruth) {
+            sound.playLiarTruth();
+          } else {
+            sound.playLiarCaught();
+            shakeScreen();
+          }
+          break;
+        }
+        case 'liar_sweep': {
+          sound.playSweep(evt.count || 4);
+          if (evt.targetId) {
+            const to = getAnchorPoint(evt.targetId);
+            for (let i = 0; i < Math.min(evt.count || 3, 6); i++) {
+              spawnFlyingCard(discardPt, to, null, i * 60);
+            }
+          }
           break;
         }
         case 'emote': {
@@ -1183,11 +1575,10 @@
     }
   }
 
-  // --- Results Modal ---
   function renderResultsModal(room) {
     const summary = room.lastRoundSummary;
     if (!summary) return;
-    $('results-kicker').textContent = `ROUND ${summary.roundNumber} COMPLETE`;
+    $('results-kicker').textContent = `ROUND ${summary.roundNumber} · ${(summary.mode || 'classic').toUpperCase()}`;
     $('results-winner').textContent = `${summary.winnerName} Wins!`;
     $('results-points').textContent = `+${summary.pointsEarned} points awarded`;
 
@@ -1213,7 +1604,6 @@
     $('modal-results').classList.remove('hidden');
   }
 
-  // --- Toasts ---
   function showToast(text, isError = false) {
     const el = document.createElement('div');
     el.className = `toast ${isError ? 'is-error' : ''}`;

@@ -93,7 +93,7 @@ class SoundEngine {
     filter.frequency.setValueAtTime(freq, t);
     filter.Q.value = q;
 
-    const g = this.ctx.createGain();
+    const g = this.gainNode(level);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(level * this.volume, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
@@ -104,11 +104,15 @@ class SoundEngine {
     src.start(t, Math.random() * 0.5, duration + 0.02);
   }
 
-  // --- Interaction Sounds ---
-
   playClick() {
     this.unlock();
     this.playTone(620, 0.055, 'triangle', 0.11, 0, 480);
+  }
+
+  playSelect() {
+    this.unlock();
+    this.playTone(760, 0.05, 'sine', 0.09, 0, 960);
+    this.playNoise(0.03, 3000, 1.5, 0.04, 0, 'highpass');
   }
 
   playHover() {
@@ -127,8 +131,6 @@ class SoundEngine {
     this.playTone(210, 0.12, 'sawtooth', 0.08, 0, 165);
     this.playTone(170, 0.18, 'sawtooth', 0.08, 0.09, 130);
   }
-
-  // --- Card & Gameplay Sounds ---
 
   playCardDeal(staggerIndex = 0) {
     if (!this.canPlay()) return;
@@ -149,7 +151,6 @@ class SoundEngine {
 
   playCardSnap() {
     if (!this.canPlay()) return;
-    // Crisp card-on-felt snap + soft wooden thump
     this.playNoise(0.07, 1750, 0.9, 0.22, 0, 'bandpass');
     this.playTone(155, 0.085, 'sine', 0.22, 0, 62);
     this.playTone(880, 0.032, 'triangle', 0.07, 0.008, 420);
@@ -162,11 +163,33 @@ class SoundEngine {
     this.playNoise(0.09, 1200, 1.0, 0.08, 0.03, 'lowpass');
   }
 
+  playSkipAll() {
+    if (!this.canPlay()) return;
+    this.playTone(660, 0.09, 'triangle', 0.13, 0, 880);
+    this.playTone(880, 0.11, 'triangle', 0.14, 0.08, 1175);
+    this.playTone(1175, 0.22, 'sine', 0.11, 0.16);
+  }
+
   playReverse() {
     if (!this.canPlay()) return;
     this.playTone(260, 0.24, 'sine', 0.14, 0, 740);
     this.playTone(740, 0.22, 'triangle', 0.1, 0.14, 300);
     this.playNoise(0.28, 1600, 2.2, 0.09, 0, 'bandpass');
+  }
+
+  playFlip(toDark = true) {
+    if (!this.canPlay()) return;
+    // Dramatic full-table card flip swoosh + chime shift
+    this.playNoise(0.38, toDark ? 900 : 2200, 1.8, 0.2, 0, 'bandpass');
+    if (toDark) {
+      this.playTone(440, 0.28, 'sawtooth', 0.09, 0, 145);
+      this.playTone(220, 0.34, 'triangle', 0.13, 0.12, 110);
+      this.playTone(523.25, 0.25, 'sine', 0.06, 0.18, 261.6);
+    } else {
+      this.playTone(220, 0.22, 'triangle', 0.11, 0, 587.3);
+      this.playTone(523.25, 0.24, 'sine', 0.12, 0.1, 783.99);
+      this.playTone(1046.5, 0.28, 'sine', 0.08, 0.18);
+    }
   }
 
   playPenalty(amount = 2) {
@@ -187,10 +210,45 @@ class SoundEngine {
 
   playColorPick(color) {
     if (!this.canPlay()) return;
-    const map = { red: 440, yellow: 587.33, green: 523.25, blue: 659.25 };
+    const map = {
+      red: 440, yellow: 587.33, green: 523.25, blue: 659.25,
+      pink: 493.88, teal: 554.37, purple: 415.3, orange: 622.25
+    };
     const f = map[color] || 523.25;
     this.playTone(f, 0.16, 'sine', 0.14, 0);
     this.playTone(f * 1.5, 0.22, 'triangle', 0.09, 0.05);
+  }
+
+  playLiarThrow(count = 1) {
+    if (!this.canPlay()) return;
+    const n = Math.min(count, 4);
+    for (let i = 0; i < n; i++) {
+      this.playNoise(0.08, 1300 + i * 220, 1.1, 0.16, i * 0.07, 'bandpass');
+      this.playTone(180 + i * 25, 0.08, 'triangle', 0.14, i * 0.07, 92);
+    }
+  }
+
+  playLiarTruth() {
+    if (!this.canPlay()) return;
+    this.playTone(523.25, 0.18, 'triangle', 0.14, 0);
+    this.playTone(659.25, 0.2, 'triangle', 0.14, 0.09);
+    this.playTone(783.99, 0.34, 'sine', 0.14, 0.18);
+  }
+
+  playLiarCaught() {
+    if (!this.canPlay()) return;
+    this.playTone(220, 0.18, 'sawtooth', 0.11, 0, 195);
+    this.playTone(185, 0.2, 'sawtooth', 0.12, 0.14, 150);
+    this.playTone(130, 0.38, 'sawtooth', 0.13, 0.28, 72);
+    this.playNoise(0.14, 900, 0.9, 0.14, 0.02, 'lowpass');
+  }
+
+  playSweep(count = 4) {
+    if (!this.canPlay()) return;
+    const n = Math.min(count, 8);
+    for (let i = 0; i < n; i++) {
+      this.playNoise(0.06, 1600 + i * 160, 1.4, 0.12, i * 0.055, 'bandpass');
+    }
   }
 
   playYourTurn() {
