@@ -412,7 +412,12 @@
 
     $('btn-vote-skip').addEventListener('click', () => {
       sound.playClick();
-      network.send({ type: 'liar_vote', action: 'skip' });
+      network.send({ type: 'liar_vote', action: 'skip_turn' });
+    });
+
+    $('btn-vote-skip-all').addEventListener('click', () => {
+      sound.playClick();
+      network.send({ type: 'liar_vote', action: 'skip_all' });
     });
 
     // Emotes
@@ -863,7 +868,7 @@
         return `<div class="opponent-seat ${positions[idx]} ${isActive ? 'is-active' : ''} ${!p.connected ? 'is-disconnected' : ''}" data-seat-player="${p.id}" style="--seat-color:${p.accent}">
           <div class="opp-card">
             ${!isLiar && p.calledUno && p.cardCount === 1 ? `<span class="opp-uno-badge">UNO!</span>` : ''}
-            ${isLiar && room.liar && room.liar.subPhase === 'vote' && p.votedSkip ? `<span class="opp-skip-badge">SKIP</span>` : ''}
+            ${isLiar && p.votedSkipAll ? `<span class="opp-skip-badge">SKIP ALL</span>` : ''}
             <div class="seat-avatar-wrap">
               <svg class="timer-ring" viewBox="0 0 60 60">
                 <circle class="tr-bg" cx="30" cy="30" r="27"/>
@@ -1024,32 +1029,51 @@
 
     // Last throw banner
     const ltEl = $('liar-last-throw');
-    if (liar.lastThrow && liar.subPhase === 'vote') {
+    if (liar.lastThrow && liar.subPhase === 'play') {
       ltEl.classList.remove('hidden');
-      ltEl.textContent = `${liar.lastThrow.playerName} threw ${liar.lastThrow.count}× [${liar.lastThrow.claim}]`;
+      ltEl.textContent = liar.isFinalCheck
+        ? `${liar.lastThrow.playerName} played LAST card(s) as [${liar.lastThrow.claim}]!`
+        : `Last: ${liar.lastThrow.playerName} threw ${liar.lastThrow.count}× [${liar.lastThrow.claim}]`;
     } else {
       ltEl.classList.add('hidden');
     }
 
-    // Vote bar (LIAR! / SKIP)
+    // Action Bar:
+    // - LIAR!     -> visible to ALL players except the last thrower
+    // - SKIP TURN -> visible ONLY to the player whose turn it is right now
+    // - SKIP ALL  -> visible to ALL players except the last thrower
     const voteBar = $('liar-vote-bar');
     const voteStatus = $('liar-vote-status');
-    if (liar.subPhase === 'vote') {
-      voteBar.classList.toggle('hidden', !liar.canVote);
+    const btnLiar = $('btn-vote-liar');
+    const btnSkipTurn = $('btn-vote-skip');
+    const btnSkipAll = $('btn-vote-skip-all');
+
+    const showAnyAction = liar.subPhase === 'play' && (liar.canCallLiar || liar.canSkipTurn || liar.canSkipAll || liar.hasVotedSkipAll);
+    voteBar.classList.toggle('hidden', !showAnyAction);
+
+    btnLiar.classList.toggle('hidden', !liar.canCallLiar);
+    btnSkipTurn.classList.toggle('hidden', !liar.canSkipTurn);
+    const showSkipAllBtn = liar.subPhase === 'play' && Boolean(liar.lastThrow) && liar.lastThrow.playerId !== room.youId;
+    btnSkipAll.classList.toggle('hidden', !showSkipAllBtn);
+    btnSkipAll.disabled = !liar.canSkipAll;
+    btnSkipAll.textContent = liar.hasVotedSkipAll
+      ? `SKIPPED (${liar.skipAllCount}/${liar.skipAllRequired})`
+      : liar.skipAllCount > 0
+      ? `SKIP ALL (${liar.skipAllCount}/${liar.skipAllRequired})`
+      : 'SKIP ALL';
+
+    if (liar.subPhase === 'play' && liar.lastThrow && (liar.skipAllCount > 0 || liar.isFinalCheck)) {
       voteStatus.classList.remove('hidden');
-      voteStatus.textContent = liar.canVote
-        ? `${liar.skipCount}/${liar.eligibleVoters} skipped — call LIAR or SKIP`
-        : liar.hasVotedSkip
-        ? `You skipped (${liar.skipCount}/${liar.eligibleVoters})`
-        : `Waiting for opponents (${liar.skipCount}/${liar.eligibleVoters} skipped)...`;
+      voteStatus.textContent = liar.isFinalCheck
+        ? `Final check! Call LIAR! or Skip All (${liar.skipAllCount}/${liar.skipAllRequired})`
+        : `Skip All votes: ${liar.skipAllCount}/${liar.skipAllRequired}`;
     } else {
-      voteBar.classList.add('hidden');
       voteStatus.classList.add('hidden');
     }
 
     // Claim picker & throw button
     const picker = $('liar-claim-picker');
-    picker.classList.toggle('hidden', !(isMyTurn && liar.mustChooseClaim));
+    picker.classList.toggle('hidden', !(isMyTurn && liar.mustChooseClaim && !liar.isFinalCheck));
     updateLiarThrowButton(room);
 
     // Self badge
@@ -1058,18 +1082,18 @@
       $('self-avatar-wrap').style.setProperty('--seat-color', you.accent);
       $('self-avatar').innerHTML = window.UnoCards.renderAvatarSVG(you.avatar);
       $('self-name').textContent = you.name;
-      $('self-badge').classList.toggle('is-active', isMyTurn);
+      $('self-badge').classList.toggle('is-active', isMyTurn && !liar.isFinalCheck);
       $('self-turn-hint').textContent =
-        liar.subPhase === 'vote'
-          ? liar.canVote
-            ? 'Vote LIAR or SKIP!'
-            : 'Voting...'
+        liar.isFinalCheck
+          ? liar.canCallLiar ? 'Final check: LIAR or Skip All!' : 'Waiting for check...'
           : liar.subPhase === 'reveal'
           ? 'Revealing cards...'
           : isMyTurn
           ? liar.mustChooseClaim
             ? 'Pick claim & throw!'
-            : `Throw as [${liar.activeClaim}]`
+            : `Throw [${liar.activeClaim}] or Skip`
+          : liar.canCallLiar
+          ? 'Can call LIAR anytime'
           : 'Waiting...';
     }
 
@@ -1092,13 +1116,17 @@
   function updateLiarThrowButton(room) {
     const liar = room.liar;
     if (!liar) return;
-    const isMyTurn = room.phase === 'playing' && liar.subPhase === 'play' && room.currentPlayerId === room.youId;
+    const isMyTurn =
+      room.phase === 'playing' &&
+      liar.subPhase === 'play' &&
+      !liar.isFinalCheck &&
+      room.currentPlayerId === room.youId;
     const btn = $('btn-liar-throw');
     const lbl = $('liar-throw-label');
     const count = state.liarSelectedUids.size;
     btn.disabled = !isMyTurn || count === 0;
     if (!isMyTurn) {
-      lbl.textContent = liar.subPhase === 'vote' ? 'Voting...' : 'Wait Turn';
+      lbl.textContent = liar.isFinalCheck ? 'Checking...' : 'Wait Turn';
     } else if (count === 0) {
       lbl.textContent = 'Select Cards';
     } else {
@@ -1183,13 +1211,13 @@
 
     const n = cards.length;
     const isCompactLandscape = window.innerHeight <= 520 && window.innerWidth > window.innerHeight;
-    const dockChrome = isCompactLandscape ? 255 : 430;
+    const dockChrome = isCompactLandscape ? 290 : 450;
     const maxSpread = Math.min(Math.max(220, window.innerWidth - dockChrome), 720);
     const cardW = isCompactLandscape ? 60 : (window.innerWidth <= 600 ? 68 : 96);
     let overlap = isCompactLandscape ? -16 : -24;
     if (n > 1) {
       const idealGap = (maxSpread - cardW) / (n - 1);
-      const minOverlap = isCompactLandscape ? -38 : -58;
+      const minOverlap = isCompactLandscape ? -44 : -68;
       const maxOverlap = isCompactLandscape ? -6 : -10;
       overlap = Math.min(maxOverlap, Math.max(minOverlap, idealGap - cardW));
     }
@@ -1277,47 +1305,49 @@
 
   function startTimerLoop() {
     const circumference = 169.6;
-    const tick = () => {
-      if (state.room && state.room.phase === 'playing' && state.room.turnDeadline) {
-        const isVote = state.room.liar && state.room.liar.subPhase === 'vote';
-        const durationMs = isVote ? 10000 : (state.room.settings.turnTimerSec || 25) * 1000;
-        const now = Date.now() + state.clientServerOffset;
-        const remaining = Math.max(0, state.room.turnDeadline - now);
-        const pct = remaining / durationMs;
-        const offset = circumference * (1 - pct);
-        const urgent = remaining <= (isVote ? 3500 : 5500);
+    let lastDraw = 0;
+    const tick = (ts) => {
+      if (ts - lastDraw >= 50) {
+        lastDraw = ts;
+        if (state.room && state.room.phase === 'playing' && state.room.turnDeadline) {
+          const isFinal = Boolean(state.room.liar && state.room.liar.isFinalCheck);
+          const durationMs = isFinal ? 5000 : (state.room.settings.turnTimerSec || 25) * 1000;
+          const now = Date.now() + state.clientServerOffset;
+          const remaining = Math.max(0, state.room.turnDeadline - now);
+          const pct = remaining / durationMs;
+          const offset = circumference * (1 - pct);
+          const urgent = remaining <= (isFinal ? 2500 : 5500);
 
-        if (!isVote && state.room.currentPlayerId === state.room.youId && remaining > 0 && remaining <= 5000) {
-          const sec = Math.ceil(remaining / 1000);
-          if (sec !== state.lastTickSecond) {
-            state.lastTickSecond = sec;
-            sound.playTick();
+          if (!isFinal && state.room.currentPlayerId === state.room.youId && remaining > 0 && remaining <= 5000) {
+            const sec = Math.ceil(remaining / 1000);
+            if (sec !== state.lastTickSecond) {
+              state.lastTickSecond = sec;
+              sound.playTick();
+            }
           }
-        }
 
-        document.querySelectorAll('[data-timer-for]').forEach((circle) => {
-          const pid = circle.dataset.timerFor;
-          if (!isVote && pid === state.room.currentPlayerId) {
-            circle.style.strokeDashoffset = String(offset);
-            circle.classList.toggle('is-urgent', urgent);
-          } else {
-            circle.style.strokeDashoffset = String(circumference);
-            circle.classList.remove('is-urgent');
+          const activePid = isFinal ? null : state.room.currentPlayerId;
+          const activeCircle = activePid ? document.querySelector(`[data-timer-for="${activePid}"]`) : null;
+          if (activeCircle) {
+            activeCircle.style.strokeDashoffset = String(offset);
+            activeCircle.classList.toggle('is-urgent', urgent);
           }
-        });
 
-        const selfRing = $('self-timer-fg');
-        if (!isVote && state.room.currentPlayerId === state.room.youId) {
-          selfRing.style.strokeDashoffset = String(offset);
-          selfRing.classList.toggle('is-urgent', urgent);
-        } else {
-          selfRing.style.strokeDashoffset = String(circumference);
-          selfRing.classList.remove('is-urgent');
+          const selfRing = $('self-timer-fg');
+          if (selfRing) {
+            if (!isFinal && state.room.currentPlayerId === state.room.youId) {
+              selfRing.style.strokeDashoffset = String(offset);
+              selfRing.classList.toggle('is-urgent', urgent);
+            } else {
+              selfRing.style.strokeDashoffset = String(circumference);
+              selfRing.classList.remove('is-urgent');
+            }
+          }
         }
       }
       state.timerRaf = requestAnimationFrame(tick);
     };
-    tick();
+    state.timerRaf = requestAnimationFrame(tick);
   }
 
   function getAnchorPoint(playerId) {

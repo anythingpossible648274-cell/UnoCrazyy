@@ -288,10 +288,11 @@
 
               <div class="liar-last-throw hidden" id="liar-last-throw"></div>
 
-              <!-- Voting Bar: LIAR! / SKIP -->
+              <!-- Action Bar: LIAR! (everyone else), SKIP (current turn only), SKIP ALL (vote to reset round) -->
               <div class="liar-vote-bar hidden" id="liar-vote-bar">
-                <button type="button" class="btn-liar-call" id="btn-vote-liar">LIAR!</button>
-                <button type="button" class="btn-liar-skip" id="btn-vote-skip">SKIP</button>
+                <button type="button" class="btn-liar-call hidden" id="btn-vote-liar">LIAR!</button>
+                <button type="button" class="btn-liar-skip hidden" id="btn-vote-skip">SKIP TURN</button>
+                <button type="button" class="btn-liar-skip-all hidden" id="btn-vote-skip-all">SKIP ALL</button>
               </div>
               <div class="liar-vote-status hidden" id="liar-vote-status"></div>
             </div>
@@ -401,7 +402,7 @@
         <div class="rules-body">
           <div class="rule-item"><strong>Classic:</strong> Match color, number, or symbol. <em>+2</em> &amp; <em>Wild +4</em> stack when enabled. Shout <em>UNO!</em> at 1–2 cards or opponents can tap <em>CATCH!</em></div>
           <div class="rule-item"><strong>Flip (Light ⇄ Dark Side):</strong> 112 double-sided cards! Play a <em>FLIP</em> card to flip the draw pile, discard pile, and every hand between the Light Side (<em>+1, Wild +2</em>) and the Dark Side (<em>Pink/Teal/Purple/Orange, +5, Skip Everyone, Wild Draw Color</em>).</div>
-          <div class="rule-item"><strong>Liar (Bluff):</strong> Select 1–4 cards and throw them face-down claiming the active number (truth or lie!). Opponents vote <em>LIAR!</em> or <em>SKIP</em>. Calling <em>LIAR!</em> flips the entire table pile — the loser picks up all cards! If everyone skips, the last thrower picks a new claim number and leads again.</div>
+          <div class="rule-item"><strong>Liar (Bluff):</strong> Turns rotate clockwise! Throw 1–4 face-down cards claiming the active number (truth or lie). Any other player can tap <em>LIAR!</em> anytime to reveal the full table pile, or tap <em>SKIP ALL</em> to vote ending the round. Only the active turn player sees <em>SKIP TURN</em> to pass clockwise without ending the round. If everyone taps <em>SKIP ALL</em>, the last thrower starts a fresh claim number!</div>
           <div class="rule-item"><strong>Shortcuts:</strong> <code>Space</code> draws (Classic/Flip), <code>U</code> shouts UNO, <code>Esc</code> closes popups.</div>
         </div>
       </div>

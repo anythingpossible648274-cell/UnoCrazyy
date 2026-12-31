@@ -1619,6 +1619,7 @@ button, input {
   align-items: flex-end;
   justify-content: center;
   min-height: 158px;
+  min-width: 0;
   padding: 12px 16px 4px;
   overflow: visible;
   position: relative;
@@ -3671,4 +3672,41 @@ button, .uno-card, .deck-anchor {
   .reveal-card-3d .card-face { margin: 2px; border-radius: 5px; }
   .reveal-card-3d .card-number { font-size: 1.8rem; }
   .reveal-card-3d.size-sm .card-number { font-size: 1.25rem; }
+}
+
+/* --- Liar Mode: Distinct Skip Turn & Skip All Buttons --- */
+.liar-vote-bar {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn-liar-skip-all {
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(148, 163, 184, 0.55);
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  font-weight: 800;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.15s, background 0.15s, border-color 0.15s;
+}
+.btn-liar-skip-all:hover:not(:disabled) {
+  background: rgba(223, 192, 127, 0.18);
+  border-color: var(--brass);
+  transform: scale(1.04);
+}
+.btn-liar-skip-all:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .liar-vote-bar { gap: 6px; }
+  .btn-liar-call { padding: 4px 12px; font-size: 0.7rem; }
+  .btn-liar-skip { padding: 4px 10px; font-size: 0.65rem; }
+  .btn-liar-skip-all { padding: 4px 10px; font-size: 0.64rem; }
 }

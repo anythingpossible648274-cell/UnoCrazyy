@@ -31,14 +31,18 @@ function getRoomSockets(code) {
 }
 
 function safeSend(ws, payload) {
-  if (ws && ws.readyState === WebSocket.OPEN) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (ws.bufferedAmount > 256 * 1024) return;
+  try {
     ws.send(JSON.stringify(payload));
+  } catch {
+    // Ignore closed socket race
   }
 }
 
 function broadcastRoomState(room, fx = null) {
   const set = roomSockets.get(room.code);
-  if (!set) return;
+  if (!set || set.size === 0) return;
   for (const ws of set) {
     const meta = socketsByClient.get(ws);
     if (!meta || meta.roomCode !== room.code) continue;
@@ -52,9 +56,12 @@ function broadcastRoomState(room, fx = null) {
 
 function broadcastRoomFxOnly(room, fx) {
   const set = roomSockets.get(room.code);
-  if (!set) return;
+  if (!set || set.size === 0) return;
+  const serialized = JSON.stringify({ type: 'fx', fx });
   for (const ws of set) {
-    safeSend(ws, { type: 'fx', fx });
+    if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 256 * 1024) {
+      try { ws.send(serialized); } catch {}
+    }
   }
 }
 
@@ -500,7 +507,7 @@ const heartbeat = setInterval(() => {
       roomSockets.delete(code);
     }
   }
-}, 25000);
+}, 45000);
 
 wss.on('close', () => clearInterval(heartbeat));
 

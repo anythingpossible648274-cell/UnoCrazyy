@@ -211,17 +211,17 @@ class UnoRoom {
     this.drawnCardUid = null;
 
     // Liar mode state
-    this.liarSubPhase = 'play'; // 'play' | 'vote' | 'reveal'
+    this.liarSubPhase = 'play'; // 'play' | 'reveal'
     this.liarTablePile = []; // all face-down cards accumulated on table
     this.liarActiveClaim = null; // '0'..'9'
     this.liarMustChooseClaim = false;
     this.liarLastThrow = null; // { playerId, playerName, cards: [], claim, count }
-    this.liarVotes = {}; // playerId -> 'skip'
-    this.liarVoteDeadline = null;
+    this.liarSkipAllVotes = {}; // playerId -> true
+    this.liarFinalCheckTimer = null;
+    this.liarFinalCheckDeadline = null;
     this.liarRevealData = null;
     this.liarRevealTimer = null;
-    this.liarVoteTimer = null;
-    this.liarBotVoteTimers = [];
+    this.liarBotChallengeTimer = null;
 
     this.turnDeadline = null;
     this.roundNumber = 0;
@@ -261,12 +261,14 @@ class UnoRoom {
       clearTimeout(this.liarRevealTimer);
       this.liarRevealTimer = null;
     }
-    if (this.liarVoteTimer) {
-      clearTimeout(this.liarVoteTimer);
-      this.liarVoteTimer = null;
+    if (this.liarFinalCheckTimer) {
+      clearTimeout(this.liarFinalCheckTimer);
+      this.liarFinalCheckTimer = null;
     }
-    for (const t of this.liarBotVoteTimers) clearTimeout(t);
-    this.liarBotVoteTimers = [];
+    if (this.liarBotChallengeTimer) {
+      clearTimeout(this.liarBotChallengeTimer);
+      this.liarBotChallengeTimer = null;
+    }
     for (const t of this.botUnoTimers.values()) clearTimeout(t);
     this.botUnoTimers.clear();
     for (const t of this.botCatchTimers.values()) clearTimeout(t);
@@ -398,15 +400,15 @@ class UnoRoom {
         this.turnIndex = ((this.turnIndex % this.players.length) + this.players.length) % this.players.length;
         this.lastActionText = `${removed.name} left the table.`;
         if (this.settings.mode === 'liar') {
-          if (this.liarSubPhase === 'vote' && this.liarLastThrow && this.liarLastThrow.playerId === removed.id) {
-            this.liarSubPhase = 'play';
-            this.liarMustChooseClaim = true;
-            this.liarLastThrow = null;
-            this.liarVotes = {};
-            this.scheduleLiarTurn();
-          } else if (this.liarSubPhase === 'vote') {
-            this.checkLiarAllSkipped();
-          } else if (this.liarSubPhase === 'play') {
+          if (this.liarSubPhase === 'play') {
+            if (this.liarLastThrow && this.liarLastThrow.playerId === removed.id) {
+              this.liarLastThrow = null;
+              this.liarSkipAllVotes = {};
+              this.liarMustChooseClaim = true;
+            } else {
+              delete this.liarSkipAllVotes[removed.id];
+              this.checkLiarAllSkipAll();
+            }
             this.scheduleLiarTurn();
           }
         } else {
@@ -583,7 +585,8 @@ class UnoRoom {
     this.liarTablePile = [];
     this.liarActiveClaim = null;
     this.liarLastThrow = null;
-    this.liarVotes = {};
+    this.liarSkipAllVotes = {};
+    this.liarFinalCheckDeadline = null;
     this.liarRevealData = null;
     this.liarSubPhase = 'play';
     this.liarMustChooseClaim = false;
@@ -672,7 +675,7 @@ class UnoRoom {
     }, durationMs);
 
     if (current.isBot) {
-      const thinkDelay = 850 + Math.floor(Math.random() * 850);
+      const thinkDelay = 1550 + Math.floor(Math.random() * 750);
       this.botTimer = setTimeout(() => {
         if (this.phase !== 'playing' || this.turnSeq !== capturedSeq) return;
         this.runBotTurn(current);
@@ -1180,10 +1183,11 @@ class UnoRoom {
     this.discardPile = [];
     this.liarTablePile = [];
     this.liarLastThrow = null;
-    this.liarVotes = {};
+    this.liarSkipAllVotes = {};
+    this.liarFinalCheckDeadline = null;
     this.liarRevealData = null;
     this.liarSubPhase = 'play';
-    this.liarVoteDeadline = null;
+    this.direction = 1;
 
     for (let r = 0; r < LIAR_HAND_SIZE; r++) {
       for (const p of this.players) {
@@ -1205,7 +1209,7 @@ class UnoRoom {
     this.liarMustChooseClaim = false;
     this.turnIndex = Math.floor(Math.random() * this.players.length);
     const starter = this.getCurrentPlayer();
-    this.lastActionText = `Table opened on [${this.liarActiveClaim}]! ${starter.name} starts — truth or bluff!`;
+    this.lastActionText = `Table opened on [${this.liarActiveClaim}]! ${starter.name} starts — clockwise turns!`;
     this.touch();
     this.emitFx([
       { type: 'deal', count: LIAR_HAND_SIZE, playerIds: this.players.map((p) => p.id) },
@@ -1214,18 +1218,35 @@ class UnoRoom {
     this.scheduleLiarTurn();
   }
 
-  scheduleLiarTurn() {
-    if (this.turnTimer) clearTimeout(this.turnTimer);
-    if (this.botTimer) clearTimeout(this.botTimer);
-    if (this.liarVoteTimer) clearTimeout(this.liarVoteTimer);
-    for (const t of this.liarBotVoteTimers) clearTimeout(t);
-    this.liarBotVoteTimers = [];
+  clearLiarActionTimers() {
+    if (this.turnTimer) {
+      clearTimeout(this.turnTimer);
+      this.turnTimer = null;
+    }
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
+    if (this.liarFinalCheckTimer) {
+      clearTimeout(this.liarFinalCheckTimer);
+      this.liarFinalCheckTimer = null;
+    }
+    if (this.liarBotChallengeTimer) {
+      clearTimeout(this.liarBotChallengeTimer);
+      this.liarBotChallengeTimer = null;
+    }
+  }
 
+  scheduleLiarTurn() {
+    this.clearLiarActionTimers();
     if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'play') return;
 
     this.turnSeq++;
     const current = this.getCurrentPlayer();
     if (!current) return;
+
+    const isFinalCheck = Boolean(this.liarFinalCheckDeadline);
+    if (isFinalCheck) return; // Handled by liarFinalCheckTimer
 
     const durationMs = (this.settings.turnTimerSec || 25) * 1000;
     this.turnDeadline = Date.now() + durationMs;
@@ -1233,53 +1254,88 @@ class UnoRoom {
 
     this.turnTimer = setTimeout(() => {
       if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
-      // Auto-throw 1 random card on timeout
-      if (current.hand.length > 0) {
-        const match = !this.liarMustChooseClaim
-          ? current.hand.find((c) => c.value === this.liarActiveClaim)
-          : null;
-        const pick = match || current.hand[0];
-        const claim = this.liarMustChooseClaim ? pick.value : this.liarActiveClaim;
-        this.liarThrow(current.id, [pick.uid], claim);
+      if (this.liarLastThrow && !this.liarMustChooseClaim) {
+        this.liarSkipTurn(current.id, true);
+      } else if (current.hand.length > 0) {
+        const pick = current.hand[0];
+        this.liarThrow(current.id, [pick.uid], pick.value);
       }
     }, durationMs);
 
     if (current.isBot) {
-      const delay = 1050 + Math.floor(Math.random() * 900);
+      const delay = 1850 + Math.floor(Math.random() * 800);
       this.botTimer = setTimeout(() => {
         if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
-        this.runLiarBotThrow(current);
+        this.runLiarBotTurn(current);
       }, delay);
     }
   }
 
-  runLiarBotThrow(bot) {
+  scheduleSingleBotChallenge(lastThrow, capturedSeq, isFinalCheck = false) {
+    if (this.liarBotChallengeTimer) {
+      clearTimeout(this.liarBotChallengeTimer);
+      this.liarBotChallengeTimer = null;
+    }
+    const eligibleBots = this.players.filter((p) => p.isBot && p.id !== lastThrow.playerId);
+    if (eligibleBots.length === 0) return;
+
+    // Pick AT MOST ONE bot to evaluate calling LIAR (huge CPU savings on Render free tier!)
+    const challenger = eligibleBots[Math.floor(Math.random() * eligibleBots.length)];
+    const botSameCount = challenger.hand.filter((c) => c.value === lastThrow.claim).length;
+
+    let lieChance = 0.14;
+    if (lastThrow.count >= 3) lieChance += 0.34;
+    if (lastThrow.count >= 4) lieChance += 0.28;
+    if (botSameCount >= 3) lieChance += 0.3;
+    if (botSameCount + lastThrow.count > 8) lieChance = 0.94;
+    if (isFinalCheck) lieChance = Math.max(lieChance, 0.55);
+
+    if (Math.random() > lieChance) return;
+
+    const delay = isFinalCheck ? (1500 + Math.floor(Math.random() * 1400)) : (1100 + Math.floor(Math.random() * 750));
+    this.liarBotChallengeTimer = setTimeout(() => {
+      this.liarBotChallengeTimer = null;
+      if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
+      if (!this.liarLastThrow || this.liarLastThrow.playerId !== lastThrow.playerId) return;
+      this.triggerLiarReveal(challenger);
+    }, delay);
+  }
+
+  runLiarBotTurn(bot) {
     if (!bot || bot.hand.length === 0) return;
+
+    // Bot can also decide to SKIP its turn occasionally if it has zero matching cards
+    if (this.liarLastThrow && !this.liarMustChooseClaim) {
+      const matching = bot.hand.filter((c) => c.value === this.liarActiveClaim);
+      if (matching.length === 0 && Math.random() < 0.42) {
+        this.liarSkipTurn(bot.id);
+        return;
+      }
+      if (matching.length > 0 && Math.random() < 0.12) {
+        this.liarSkipTurn(bot.id);
+        return;
+      }
+    }
 
     let chosenClaim = this.liarActiveClaim;
     if (this.liarMustChooseClaim || !chosenClaim) {
-      // Pick the value the bot holds the most of (or occasionally bluff a random number)
       const counts = {};
       for (const c of bot.hand) counts[c.value] = (counts[c.value] || 0) + 1;
       const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-      if (Math.random() < 0.78) {
-        chosenClaim = entries[0][0];
-      } else {
-        chosenClaim = LIAR_NUMBERS[Math.floor(Math.random() * LIAR_NUMBERS.length)];
-      }
+      chosenClaim = Math.random() < 0.8
+        ? entries[0][0]
+        : LIAR_NUMBERS[Math.floor(Math.random() * LIAR_NUMBERS.length)];
     }
 
     const matching = bot.hand.filter((c) => c.value === chosenClaim);
     let selected = [];
 
-    if (matching.length > 0 && Math.random() < 0.78) {
-      // Play truthfully (1 or 2 matching cards)
-      const maxTake = Math.min(matching.length, Math.random() < 0.4 ? 2 : 1);
+    if (matching.length > 0 && Math.random() < 0.8) {
+      const maxTake = Math.min(matching.length, Math.random() < 0.38 ? 2 : 1);
       selected = matching.slice(0, maxTake).map((c) => c.uid);
     } else {
-      // Bluff! Throw 1 card (sometimes 2)
       const pool = shuffle(bot.hand);
-      const count = bot.hand.length > 2 && Math.random() < 0.28 ? 2 : 1;
+      const count = bot.hand.length > 2 && Math.random() < 0.25 ? 2 : 1;
       selected = pool.slice(0, count).map((c) => c.uid);
     }
 
@@ -1289,6 +1345,9 @@ class UnoRoom {
   liarThrow(playerId, cardUids, declaredClaim) {
     if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'play') {
       return { error: 'Cannot throw cards right now.' };
+    }
+    if (this.liarFinalCheckDeadline) {
+      return { error: 'Final throw check in progress — call LIAR or Skip All!' };
     }
     const current = this.getCurrentPlayer();
     if (!current || current.id !== playerId) return { error: 'Not your turn.' };
@@ -1311,16 +1370,8 @@ class UnoRoom {
       claim = cStr;
     }
 
-    if (this.turnTimer) {
-      clearTimeout(this.turnTimer);
-      this.turnTimer = null;
-    }
-    if (this.botTimer) {
-      clearTimeout(this.botTimer);
-      this.botTimer = null;
-    }
+    this.clearLiarActionTimers();
 
-    // Remove cards from hand & place FACE-DOWN onto table pile
     const uidSet = new Set(uniqueUids);
     current.hand = current.hand.filter((c) => !uidSet.has(c.uid));
     this.liarTablePile.push(...selectedCards);
@@ -1333,136 +1384,143 @@ class UnoRoom {
       claim,
       count: selectedCards.length
     };
-    this.liarVotes = {};
-    this.liarSubPhase = 'vote';
+    this.liarSkipAllVotes = {};
+    this.liarFinalCheckDeadline = null;
     this.liarRevealData = null;
 
-    const voteDurationMs = 10000;
-    this.liarVoteDeadline = Date.now() + voteDurationMs;
-    this.turnDeadline = this.liarVoteDeadline;
-    this.lastActionText = `${current.name} threw ${selectedCards.length}× face-down (Claim: ${claim}) — LIAR or SKIP?`;
+    // If player threw their VERY last card(s), give a brief 5s LIAR! window before crowning them!
+    if (current.hand.length === 0) {
+      const checkMs = 5000;
+      this.liarFinalCheckDeadline = Date.now() + checkMs;
+      this.turnDeadline = this.liarFinalCheckDeadline;
+      this.lastActionText = `${current.name} played their LAST card(s) as [${claim}]! Call LIAR or Skip All!`;
+      this.turnSeq++;
+      const capturedSeq = this.turnSeq;
 
-    this.turnSeq++;
-    const capturedSeq = this.turnSeq;
+      this.liarFinalCheckTimer = setTimeout(() => {
+        this.liarFinalCheckTimer = null;
+        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
+        this.liarFinalCheckDeadline = null;
+        this.finishRound(current, []);
+      }, checkMs);
 
-    // Auto-skip if voting timer expires with no LIAR call
-    this.liarVoteTimer = setTimeout(() => {
-      if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'vote') return;
-      this.resolveLiarAllSkipped();
-    }, voteDurationMs);
-
-    // Schedule bot votes
-    const opponents = this.players.filter((p) => p.id !== current.id && p.isBot);
-    for (const bot of opponents) {
-      const delay = 1400 + Math.floor(Math.random() * 2400);
-      const t = setTimeout(() => {
-        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'vote') return;
-        this.runLiarBotVote(bot);
-      }, delay);
-      this.liarBotVoteTimers.push(t);
+      this.scheduleSingleBotChallenge(this.liarLastThrow, capturedSeq, true);
+      this.touch();
+      this.emitFx([{ type: 'liar_throw', playerId: current.id, count: selectedCards.length, claim }]);
+      return { ok: true };
     }
 
+    // Advance turn CLOCKWISE to the next player immediately!
+    this.advanceTurnIndex(1);
+    const nextPlayer = this.getCurrentPlayer();
+    this.lastActionText = `${current.name} threw ${selectedCards.length}× [${claim}] — ${nextPlayer.name}'s turn!`;
+
     this.touch();
-    this.emitFx([
-      { type: 'liar_throw', playerId: current.id, count: selectedCards.length, claim }
-    ]);
+    this.scheduleLiarTurn();
+    this.scheduleSingleBotChallenge(this.liarLastThrow, this.turnSeq, false);
+    this.emitFx([{ type: 'liar_throw', playerId: current.id, count: selectedCards.length, claim }]);
     return { ok: true };
   }
 
-  runLiarBotVote(bot) {
-    if (!this.liarLastThrow || this.liarSubPhase !== 'vote') return;
-    const { claim, count, playerId } = this.liarLastThrow;
-    const thrower = this.getPlayer(playerId);
-    const botSameCount = bot.hand.filter((c) => c.value === claim).length;
-
-    // Smart probability of calling LIAR
-    let lieChance = 0.18;
-    if (count >= 3) lieChance += 0.36;
-    if (count >= 4) lieChance += 0.3;
-    if (botSameCount >= 3) lieChance += 0.32;
-    if (botSameCount + count > 8) lieChance = 0.96; // mathematically impossible!
-    if (thrower && thrower.hand.length === 0) lieChance = Math.max(lieChance, 0.58); // last throw!
-
-    if (Math.random() < lieChance) {
-      this.liarVote(bot.id, 'liar');
-    } else {
-      this.liarVote(bot.id, 'skip');
+  liarSkipTurn(playerId, fromTimeout = false) {
+    if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'play') {
+      return { error: 'Cannot skip right now.' };
     }
+    if (this.liarFinalCheckDeadline) {
+      return { error: 'Final throw check in progress — call LIAR or Skip All!' };
+    }
+    const current = this.getCurrentPlayer();
+    if (!current || current.id !== playerId) return { error: 'Not your turn.' };
+    if (!this.liarLastThrow || this.liarMustChooseClaim) {
+      return { error: 'Throw at least 1 card to start this round.' };
+    }
+
+    this.advanceTurnIndex(1);
+    const nextPlayer = this.getCurrentPlayer();
+
+    // If everyone skipped their turn all the way back to the last thrower -> free new claim!
+    if (nextPlayer && this.liarLastThrow && nextPlayer.id === this.liarLastThrow.playerId) {
+      this.resolveLiarRoundReset(`${nextPlayer.name} leads again — pick any new claim number!`);
+      return { ok: true };
+    }
+
+    this.lastActionText = `${current.name} skipped${fromTimeout ? ' (time up)' : ''} — ${nextPlayer.name}'s turn on [${this.liarActiveClaim}].`;
+    this.touch();
+    this.scheduleLiarTurn();
+    this.emitState();
+    return { ok: true };
   }
 
   liarVote(voterId, action) {
-    if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'vote') {
-      return { error: 'Not in voting phase.' };
+    if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'play') {
+      return { error: 'Not available right now.' };
     }
     const voter = this.getPlayer(voterId);
-    if (!voter || !this.liarLastThrow) return { error: 'Invalid vote.' };
-    if (voterId === this.liarLastThrow.playerId) return { error: 'You cannot vote on your own throw.' };
+    if (!voter) return { error: 'Player not found.' };
+
+    // Current player skipping only their own turn clockwise
+    if (action === 'skip' || action === 'skip_turn') {
+      return this.liarSkipTurn(voterId);
+    }
+
+    if (!this.liarLastThrow) return { error: 'No throw to challenge yet.' };
+    if (voterId === this.liarLastThrow.playerId) return { error: 'You cannot challenge your own throw.' };
 
     if (action === 'liar') {
       this.triggerLiarReveal(voter);
       return { ok: true };
     }
 
-    if (action === 'skip') {
-      this.liarVotes[voterId] = 'skip';
-      this.lastActionText = `${voter.name} skipped calling Liar.`;
+    if (action === 'skip_all') {
+      this.liarSkipAllVotes[voterId] = true;
+      const eligible = this.players.filter((p) => p.id !== this.liarLastThrow.playerId);
+      const count = eligible.filter((p) => this.liarSkipAllVotes[p.id]).length;
+      this.lastActionText = `${voter.name} voted Skip All (${count}/${eligible.length}).`;
       this.touch();
-      const finished = this.checkLiarAllSkipped();
+      const finished = this.checkLiarAllSkipAll();
       if (!finished) {
         this.emitState();
       }
       return { ok: true };
     }
 
-    return { error: 'Invalid vote action.' };
+    return { error: 'Invalid action.' };
   }
 
-  checkLiarAllSkipped() {
-    if (!this.liarLastThrow || this.liarSubPhase !== 'vote') return false;
+  checkLiarAllSkipAll() {
+    if (!this.liarLastThrow || this.liarSubPhase !== 'play') return false;
     const eligible = this.players.filter((p) => p.id !== this.liarLastThrow.playerId);
-    const allSkipped = eligible.every((p) => this.liarVotes[p.id] === 'skip');
+    const allSkipped = eligible.length > 0 && eligible.every((p) => this.liarSkipAllVotes[p.id]);
     if (allSkipped) {
-      this.resolveLiarAllSkipped();
+      const lastPlayer = this.getPlayer(this.liarLastThrow.playerId);
+      if (lastPlayer && lastPlayer.hand.length === 0) {
+        this.finishRound(lastPlayer, []);
+        return true;
+      }
+      this.resolveLiarRoundReset(`All skipped! ${lastPlayer ? lastPlayer.name : 'Player'} starts a fresh round & picks any claim!`);
       return true;
     }
     return false;
   }
 
-  resolveLiarAllSkipped() {
-    if (this.liarVoteTimer) {
-      clearTimeout(this.liarVoteTimer);
-      this.liarVoteTimer = null;
-    }
-    for (const t of this.liarBotVoteTimers) clearTimeout(t);
-    this.liarBotVoteTimers = [];
-
+  resolveLiarRoundReset(message) {
+    this.clearLiarActionTimers();
     const lastPlayer = this.liarLastThrow ? this.getPlayer(this.liarLastThrow.playerId) : this.getCurrentPlayer();
-    if (lastPlayer && lastPlayer.hand.length === 0) {
-      this.finishRound(lastPlayer, []);
-      return;
-    }
-
-    // All opponents skipped -> turn returns to the last thrower with free claim choice!
     const lpIdx = lastPlayer ? this.players.findIndex((p) => p.id === lastPlayer.id) : this.turnIndex;
     this.turnIndex = lpIdx >= 0 ? lpIdx : 0;
     this.liarSubPhase = 'play';
     this.liarMustChooseClaim = true;
-    this.liarVotes = {};
+    this.liarSkipAllVotes = {};
     this.liarLastThrow = null;
-    this.liarVoteDeadline = null;
-    this.lastActionText = `Everyone skipped! ${lastPlayer ? lastPlayer.name : 'Player'} leads again and picks any claim number.`;
+    this.liarFinalCheckDeadline = null;
+    this.lastActionText = message;
     this.touch();
     this.emitFx([{ type: 'liar_all_skip', playerId: lastPlayer ? lastPlayer.id : null }]);
     this.scheduleLiarTurn();
   }
 
   triggerLiarReveal(challenger) {
-    if (this.liarVoteTimer) {
-      clearTimeout(this.liarVoteTimer);
-      this.liarVoteTimer = null;
-    }
-    for (const t of this.liarBotVoteTimers) clearTimeout(t);
-    this.liarBotVoteTimers = [];
+    this.clearLiarActionTimers();
 
     const throwData = this.liarLastThrow;
     const thrower = this.getPlayer(throwData.playerId);
@@ -1475,7 +1533,7 @@ class UnoRoom {
     const nextLeader = isTruth ? thrower : challenger;
 
     this.liarSubPhase = 'reveal';
-    this.liarVoteDeadline = null;
+    this.liarFinalCheckDeadline = null;
     this.turnDeadline = null;
     this.liarRevealData = {
       isTruth,
@@ -1487,7 +1545,7 @@ class UnoRoom {
       loserId: loser ? loser.id : null,
       loserName: loser ? loser.name : 'Player',
       lastCards: throwData.cards.map((c) => ({ uid: c.uid, color: c.color, value: c.value, matches: c.value === throwData.claim })),
-      previousCards: previousCards.map((c) => ({ uid: c.uid, color: c.color, value: c.value })),
+      previousCards: previousCards.slice(-14).map((c) => ({ uid: c.uid, color: c.color, value: c.value })),
       totalPickedUp: this.liarTablePile.length
     };
 
@@ -1513,7 +1571,6 @@ class UnoRoom {
       this.liarRevealTimer = null;
       if (this.phase !== 'playing' || this.turnSeq !== capturedSeq) return;
 
-      // Sweep ALL table cards into the loser's hand
       const sweepCount = this.liarTablePile.length;
       if (loser && sweepCount > 0) {
         loser.hand.push(...this.liarTablePile);
@@ -1521,10 +1578,9 @@ class UnoRoom {
       this.liarTablePile = [];
       this.discardPile = [];
       this.liarLastThrow = null;
-      this.liarVotes = {};
+      this.liarSkipAllVotes = {};
       this.liarRevealData = null;
 
-      // Check if truthful thrower emptied their hand!
       if (isTruth && thrower && thrower.hand.length === 0) {
         this.finishRound(thrower, [{ type: 'liar_sweep', targetId: loser ? loser.id : null, count: sweepCount }]);
         return;
@@ -1539,7 +1595,7 @@ class UnoRoom {
       this.touch();
       this.emitFx([{ type: 'liar_sweep', targetId: loser ? loser.id : null, count: sweepCount }]);
       this.scheduleLiarTurn();
-    }, 3400);
+    }, 3200);
   }
 
   // ==================== SHARED UTILITIES ====================
@@ -1658,12 +1714,17 @@ class UnoRoom {
     const topCard = isLiar ? null : projectCard(topRaw, this.side, this.settings.mode);
     const current = this.getCurrentPlayer();
     const isViewerTurn = this.phase === 'playing' && current && current.id === viewerId;
-    const isViewerVoter =
+    const isFinalCheck = Boolean(isLiar && this.liarFinalCheckDeadline);
+    const canChallengeLast =
       isLiar &&
       this.phase === 'playing' &&
-      this.liarSubPhase === 'vote' &&
-      this.liarLastThrow &&
+      this.liarSubPhase === 'play' &&
+      Boolean(this.liarLastThrow) &&
       this.liarLastThrow.playerId !== viewerId;
+    const skipAllRequired = this.liarLastThrow ? Math.max(1, this.players.length - 1) : 0;
+    const skipAllCount = this.liarLastThrow
+      ? this.players.filter((p) => p.id !== this.liarLastThrow.playerId && this.liarSkipAllVotes[p.id]).length
+      : 0;
 
     return {
       code: this.code,
@@ -1691,13 +1752,13 @@ class UnoRoom {
       winnerId: this.winnerId,
       lastRoundSummary: this.lastRoundSummary,
       youId: viewerId,
-      // Liar mode snapshot (strict anti-cheat: hidden cards never leaked until reveal!)
       liar: isLiar
         ? {
             subPhase: this.liarSubPhase,
             tableCount: this.liarTablePile.length,
             activeClaim: this.liarActiveClaim,
             mustChooseClaim: this.liarMustChooseClaim,
+            isFinalCheck,
             lastThrow: this.liarLastThrow
               ? {
                   playerId: this.liarLastThrow.playerId,
@@ -1706,11 +1767,12 @@ class UnoRoom {
                   count: this.liarLastThrow.count
                 }
               : null,
-            canVote: Boolean(isViewerVoter && !this.liarVotes[viewerId]),
-            hasVotedSkip: Boolean(this.liarVotes[viewerId] === 'skip'),
-            skipCount: Object.keys(this.liarVotes).length,
-            eligibleVoters: this.liarLastThrow ? this.players.length - 1 : 0,
-            voteDeadline: this.liarVoteDeadline,
+            canCallLiar: canChallengeLast,
+            canSkipTurn: Boolean(isViewerTurn && !isFinalCheck && this.liarSubPhase === 'play' && this.liarLastThrow && !this.liarMustChooseClaim),
+            canSkipAll: Boolean(canChallengeLast && !this.liarSkipAllVotes[viewerId]),
+            hasVotedSkipAll: Boolean(this.liarSkipAllVotes[viewerId]),
+            skipAllCount,
+            skipAllRequired,
             reveal: this.liarRevealData
           }
         : null,
@@ -1741,7 +1803,7 @@ class UnoRoom {
           caughtUno: p.caughtUno,
           score: p.score,
           wins: p.wins,
-          votedSkip: isLiar && Boolean(this.liarVotes[p.id] === 'skip'),
+          votedSkipAll: isLiar && Boolean(this.liarSkipAllVotes[p.id]),
           canCatch:
             !isLiar &&
             this.phase === 'playing' &&
