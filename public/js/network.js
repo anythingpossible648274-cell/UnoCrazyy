@@ -9,13 +9,80 @@ class UnoNetwork {
     this.reconnectAttempts = 0;
     this.shouldReconnect = true;
     this.reconnectTimer = null;
+    this.pingTimer = null;
+    this.pongTimeout = null;
     this.queue = [];
     this.connect();
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        this.connect();
+      } else {
+        this.sendPing();
+        const savedCode = sessionStorage.getItem('uno_room_code');
+        if (savedCode) this.send({ type: 'sync_state' });
+      }
+    });
   }
 
   getSocketUrl() {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${location.host}/ws`;
+  }
+
+  startHeartbeat() {
+    this.stopHeartbeat();
+    this.pingTimer = setInterval(() => {
+      this.sendPing();
+    }, 18000);
+  }
+
+  stopHeartbeat() {
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+    if (this.pongTimeout) {
+      clearTimeout(this.pongTimeout);
+      this.pongTimeout = null;
+    }
+  }
+
+  sendPing() {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'ping' }));
+    } catch {
+      this.forceReconnect();
+      return;
+    }
+    if (this.pongTimeout) clearTimeout(this.pongTimeout);
+    this.pongTimeout = setTimeout(() => {
+      this.pongTimeout = null;
+      this.forceReconnect();
+    }, 10000);
+  }
+
+  handlePong() {
+    if (this.pongTimeout) {
+      clearTimeout(this.pongTimeout);
+      this.pongTimeout = null;
+    }
+  }
+
+  forceReconnect() {
+    this.stopHeartbeat();
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+    this.onStatus('disconnected');
+    if (this.shouldReconnect) this.scheduleReconnect();
   }
 
   connect() {
@@ -30,14 +97,19 @@ class UnoNetwork {
       return;
     }
 
-    this.ws.addEventListener('open', () => {
+    const sock = this.ws;
+
+    sock.addEventListener('open', () => {
+      if (this.ws !== sock) return;
       this.reconnectAttempts = 0;
       this.onStatus('connected');
+      this.startHeartbeat();
 
-      // Flush queued messages
+      // Flush queued messages (drop stale pings)
       while (this.queue.length > 0) {
         const msg = this.queue.shift();
-        this.ws.send(JSON.stringify(msg));
+        if (msg.type === 'ping') continue;
+        sock.send(JSON.stringify(msg));
       }
 
       // Attempt session reconnect if we have an active room token
@@ -48,7 +120,8 @@ class UnoNetwork {
       }
     });
 
-    this.ws.addEventListener('message', (evt) => {
+    sock.addEventListener('message', (evt) => {
+      if (this.ws !== sock) return;
       let data;
       try {
         data = JSON.parse(evt.data);
@@ -58,12 +131,15 @@ class UnoNetwork {
       this.onMessage(data);
     });
 
-    this.ws.addEventListener('close', () => {
+    sock.addEventListener('close', () => {
+      if (this.ws !== sock) return;
+      this.stopHeartbeat();
+      this.ws = null;
       this.onStatus('disconnected');
       if (this.shouldReconnect) this.scheduleReconnect();
     });
 
-    this.ws.addEventListener('error', () => {
+    sock.addEventListener('error', () => {
       // handled via close
     });
   }
@@ -80,8 +156,13 @@ class UnoNetwork {
 
   send(payload) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(payload));
-    } else {
+      try {
+        this.ws.send(JSON.stringify(payload));
+      } catch {
+        this.queue.push(payload);
+        this.forceReconnect();
+      }
+    } else if (payload.type !== 'ping' && payload.type !== 'sync_state') {
       this.queue.push(payload);
     }
   }

@@ -174,6 +174,7 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('message', (raw) => {
+    ws.isAlive = true;
     let msg;
     try {
       msg = JSON.parse(raw.toString());
@@ -185,7 +186,30 @@ wss.on('connection', (ws) => {
     const meta = socketsByClient.get(ws);
     if (!meta) return;
 
+    try {
     switch (msg.type) {
+      case 'ping': {
+        safeSend(ws, { type: 'pong', serverNow: Date.now() });
+        break;
+      }
+
+      case 'sync_state': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room || !room.getPlayer(meta.playerId)) {
+          safeSend(ws, {
+            type: 'reconnect_failed',
+            reason: 'Room expired or server restarted — please create or join a new table.'
+          });
+          break;
+        }
+        room.ensureHealthyProgress();
+        safeSend(ws, {
+          type: 'state',
+          state: room.getStateForPlayer(meta.playerId)
+        });
+        break;
+      }
+
       case 'list_rooms': {
         safeSend(ws, { type: 'rooms', rooms: getOpenRoomsList() });
         break;
@@ -477,6 +501,19 @@ wss.on('connection', (ws) => {
       default:
         break;
     }
+    } catch (err) {
+      console.error(`[WS] error handling message "${msg.type}":`, err);
+      safeSend(ws, { type: 'error', message: 'Temporary game glitch — resyncing table.' });
+      const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+      if (room) {
+        try {
+          room.ensureHealthyProgress();
+          broadcastRoomState(room);
+        } catch (recErr) {
+          console.error('[WS] room recovery failed:', recErr);
+        }
+      }
+    }
   });
 
   ws.on('close', () => {
@@ -484,6 +521,21 @@ wss.on('connection', (ws) => {
     socketsByClient.delete(ws);
   });
 });
+
+// Lightweight server-side watchdog: prevents any room from ever stalling past its deadline
+const watchdog = setInterval(() => {
+  for (const room of rooms.values()) {
+    if (room.phase !== 'playing') continue;
+    try {
+      const recovered = room.ensureHealthyProgress();
+      if (recovered) {
+        broadcastRoomState(room);
+      }
+    } catch (err) {
+      console.error(`[Watchdog ${room.code}] error:`, err);
+    }
+  }
+}, 10000);
 
 // Keep-alive ping & stale room cleanup
 const heartbeat = setInterval(() => {
@@ -507,9 +559,12 @@ const heartbeat = setInterval(() => {
       roomSockets.delete(code);
     }
   }
-}, 45000);
+}, 25000);
 
-wss.on('close', () => clearInterval(heartbeat));
+wss.on('close', () => {
+  clearInterval(heartbeat);
+  clearInterval(watchdog);
+});
 
 server.listen(PORT, HOST, () => {
   console.log(`UNO Royale server running at http://localhost:${PORT}`);

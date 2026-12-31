@@ -221,6 +221,7 @@ class UnoRoom {
     this.liarFinalCheckDeadline = null;
     this.liarRevealData = null;
     this.liarRevealTimer = null;
+    this.liarRevealDeadline = null;
     this.liarBotChallengeTimer = null;
 
     this.turnDeadline = null;
@@ -246,6 +247,128 @@ class UnoRoom {
     this.updatedAt = Date.now();
   }
 
+  runSafe(label, fn) {
+    try {
+      return fn();
+    } catch (err) {
+      console.error(`[UnoRoom ${this.code}] error in ${label}:`, err);
+      if (this.phase === 'playing') {
+        try {
+          if (this.settings.mode === 'liar') {
+            this.clearLiarActionTimers();
+            if (this.liarRevealTimer) {
+              clearTimeout(this.liarRevealTimer);
+              this.liarRevealTimer = null;
+            }
+            this.liarRevealDeadline = null;
+            this.liarFinalCheckDeadline = null;
+            this.liarRevealData = null;
+            this.liarSubPhase = 'play';
+            this.liarMustChooseClaim = !this.liarLastThrow;
+            const cur = this.getCurrentPlayer();
+            if (!cur || cur.finishedRank || cur.hand.length === 0) {
+              this.advanceTurnIndex(1);
+            }
+            this.lastActionText = 'Recovered turn — play continues!';
+            this.touch();
+            this.scheduleLiarTurn();
+            this.emitState();
+          } else {
+            this.advanceTurnIndex(1);
+            this.lastActionText = 'Recovered turn — play continues!';
+            this.touch();
+            this.scheduleTurnSideEffects();
+            this.emitState();
+          }
+        } catch (recErr) {
+          console.error(`[UnoRoom ${this.code}] recovery failed:`, recErr);
+        }
+      }
+      return undefined;
+    }
+  }
+
+  ensureHealthyProgress() {
+    if (this.phase !== 'playing') return false;
+    const now = Date.now();
+
+    // Ensure at least 2 active players or end cleanly
+    const active = this.getActivePlayers();
+    if (active.length <= 1) {
+      const winner = this.getPlayer(this.finishOrder[0]) || active[0] || this.players[0];
+      const fx = [];
+      this.finishRound(winner, fx);
+      return true;
+    }
+
+    if (this.settings.mode === 'liar') {
+      if (this.liarSubPhase === 'reveal') {
+        if (!this.liarRevealDeadline || now > this.liarRevealDeadline + 2500) {
+          this.completeLiarReveal();
+          return true;
+        }
+        return false;
+      }
+
+      if (this.liarFinalCheckDeadline) {
+        if (now > this.liarFinalCheckDeadline + 2500) {
+          this.completeLiarFinalCheck();
+          return true;
+        }
+        return false;
+      }
+
+      const cur = this.getCurrentPlayer();
+      if (!cur || cur.finishedRank || cur.hand.length === 0) {
+        this.liarMustChooseClaim = !this.liarLastThrow;
+        this.advanceTurnIndex(1);
+        this.touch();
+        this.scheduleLiarTurn();
+        this.emitState();
+        return true;
+      }
+
+      if (!this.turnDeadline) {
+        this.scheduleLiarTurn();
+        this.emitState();
+        return true;
+      }
+
+      if (now > this.turnDeadline + 2500) {
+        if (this.liarLastThrow && !this.liarMustChooseClaim) {
+          this.liarSkipTurn(cur.id, true);
+        } else {
+          const pick = cur.hand[0];
+          this.liarThrow(cur.id, [pick.uid], pick.value);
+        }
+        return true;
+      }
+      return false;
+    }
+
+    // Classic & Flip watchdog
+    const cur = this.getCurrentPlayer();
+    if (!cur || cur.finishedRank) {
+      this.advanceTurnIndex(1);
+      this.touch();
+      this.scheduleTurnSideEffects();
+      this.emitState();
+      return true;
+    }
+
+    if (!this.turnDeadline) {
+      this.scheduleTurnSideEffects();
+      this.emitState();
+      return true;
+    }
+
+    if (now > this.turnDeadline + 2500) {
+      this.handleTurnTimeout(cur.id);
+      return true;
+    }
+    return false;
+  }
+
   clearAllTimers() {
     if (this.turnTimer) {
       clearTimeout(this.turnTimer);
@@ -263,10 +386,12 @@ class UnoRoom {
       clearTimeout(this.liarRevealTimer);
       this.liarRevealTimer = null;
     }
+    this.liarRevealDeadline = null;
     if (this.liarFinalCheckTimer) {
       clearTimeout(this.liarFinalCheckTimer);
       this.liarFinalCheckTimer = null;
     }
+    this.liarFinalCheckDeadline = null;
     if (this.liarBotChallengeTimer) {
       clearTimeout(this.liarBotChallengeTimer);
       this.liarBotChallengeTimer = null;
@@ -405,14 +530,22 @@ class UnoRoom {
         if (this.settings.mode === 'liar') {
           if (this.liarSubPhase === 'play') {
             if (this.liarLastThrow && this.liarLastThrow.playerId === removed.id) {
+              this.clearLiarActionTimers();
               this.liarLastThrow = null;
               this.liarSkipAllVotes = {};
+              this.liarFinalCheckDeadline = null;
               this.liarMustChooseClaim = true;
             } else {
               delete this.liarSkipAllVotes[removed.id];
-              this.checkLiarAllSkipAll();
+              const resolved = this.checkLiarAllSkipAll();
+              if (resolved) {
+                this.touch();
+                return { removed, empty: false };
+              }
             }
-            this.scheduleLiarTurn();
+            if (!this.liarFinalCheckDeadline) {
+              this.scheduleLiarTurn();
+            }
           }
         } else {
           this.scheduleTurnSideEffects();
@@ -736,23 +869,32 @@ class UnoRoom {
     if (this.phase !== 'playing' || this.settings.mode === 'liar') return;
 
     this.turnSeq++;
-    const current = this.getCurrentPlayer();
+    let current = this.getCurrentPlayer();
     if (!current) return;
+    if (current.finishedRank) {
+      this.advanceTurnIndex(1);
+      current = this.getCurrentPlayer();
+      if (!current || current.finishedRank) return;
+    }
 
     const durationMs = (this.settings.turnTimerSec || 25) * 1000;
     this.turnDeadline = Date.now() + durationMs;
 
     const capturedSeq = this.turnSeq;
     this.turnTimer = setTimeout(() => {
-      if (this.phase !== 'playing' || this.turnSeq !== capturedSeq) return;
-      this.handleTurnTimeout(current.id);
+      this.runSafe('turnTimer', () => {
+        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq) return;
+        this.handleTurnTimeout(current.id);
+      });
     }, durationMs);
 
     if (current.isBot) {
       const thinkDelay = 1550 + Math.floor(Math.random() * 750);
       this.botTimer = setTimeout(() => {
-        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq) return;
-        this.runBotTurn(current);
+        this.runSafe('botTimer', () => {
+          if (this.phase !== 'playing' || this.turnSeq !== capturedSeq) return;
+          this.runBotTurn(current);
+        });
       }, thinkDelay);
     }
 
@@ -769,11 +911,13 @@ class UnoRoom {
         const catcher = bots[Math.floor(Math.random() * bots.length)];
         const delay = 2600 + Math.floor(Math.random() * 1800);
         const timer = setTimeout(() => {
-          this.botCatchTimers.delete(vulnerable.id);
-          if (this.phase !== 'playing') return;
-          if (vulnerable.hand.length === 1 && !vulnerable.calledUno && !vulnerable.caughtUno) {
-            this.catchUno(catcher.id, vulnerable.id);
-          }
+          this.runSafe('botCatchTimer', () => {
+            this.botCatchTimers.delete(vulnerable.id);
+            if (this.phase !== 'playing') return;
+            if (vulnerable.hand.length === 1 && !vulnerable.calledUno && !vulnerable.caughtUno) {
+              this.catchUno(catcher.id, vulnerable.id);
+            }
+          });
         }, delay);
         this.botCatchTimers.set(vulnerable.id, timer);
       } else if (this.botCatchTimers.has(vulnerable.id)) {
@@ -1165,12 +1309,14 @@ class UnoRoom {
     const seq = this.turnSeq;
     if (this.autoPassTimer) clearTimeout(this.autoPassTimer);
     this.autoPassTimer = setTimeout(() => {
-      this.autoPassTimer = null;
-      if (this.phase !== 'playing' || this.turnSeq !== seq) return;
-      this.advanceTurnIndex(1);
-      this.touch();
-      this.scheduleTurnSideEffects();
-      this.emitState();
+      this.runSafe('autoPassTimer', () => {
+        this.autoPassTimer = null;
+        if (this.phase !== 'playing' || this.turnSeq !== seq) return;
+        this.advanceTurnIndex(1);
+        this.touch();
+        this.scheduleTurnSideEffects();
+        this.emitState();
+      });
     }, fromTimeout ? 150 : 480);
 
     return { ok: true };
@@ -1180,8 +1326,10 @@ class UnoRoom {
     if (this.botTimer) clearTimeout(this.botTimer);
     const seq = this.turnSeq;
     this.botTimer = setTimeout(() => {
-      if (this.phase !== 'playing' || this.turnSeq !== seq) return;
-      this.runBotTurn(bot);
+      this.runSafe('botPostDrawTimer', () => {
+        if (this.phase !== 'playing' || this.turnSeq !== seq) return;
+        this.runBotTurn(bot);
+      });
     }, 650);
   }
 
@@ -1287,11 +1435,11 @@ class UnoRoom {
     const starter = this.getCurrentPlayer();
     this.lastActionText = `Table opened on [${this.liarActiveClaim}]! ${starter.name} starts — clockwise turns!`;
     this.touch();
+    this.scheduleLiarTurn();
     this.emitFx([
       { type: 'deal', count: LIAR_HAND_SIZE, playerIds: this.players.map((p) => p.id) },
       { type: 'liar_open', claim: this.liarActiveClaim }
     ]);
-    this.scheduleLiarTurn();
   }
 
   clearLiarActionTimers() {
@@ -1318,8 +1466,26 @@ class UnoRoom {
     if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'play') return;
 
     this.turnSeq++;
-    const current = this.getCurrentPlayer();
+    let current = this.getCurrentPlayer();
     if (!current) return;
+
+    // Never leave the turn parked on a finished or empty-hand player
+    if (current.finishedRank || current.hand.length === 0) {
+      const fx = [];
+      if (!current.finishedRank && current.hand.length === 0) {
+        if (this.handlePlayerFinished(current, fx)) return;
+      }
+      this.advanceTurnIndex(1);
+      current = this.getCurrentPlayer();
+      if (!current || current.finishedRank || current.hand.length === 0) {
+        const active = this.getActivePlayers();
+        if (active.length <= 1) {
+          this.finishRound(this.getPlayer(this.finishOrder[0]) || active[0], fx);
+        }
+        return;
+      }
+      if (fx.length > 0) this.emitFx(fx);
+    }
 
     const isFinalCheck = Boolean(this.liarFinalCheckDeadline);
     if (isFinalCheck) return; // Handled by liarFinalCheckTimer
@@ -1329,20 +1495,29 @@ class UnoRoom {
     const capturedSeq = this.turnSeq;
 
     this.turnTimer = setTimeout(() => {
-      if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
-      if (this.liarLastThrow && !this.liarMustChooseClaim) {
-        this.liarSkipTurn(current.id, true);
-      } else if (current.hand.length > 0) {
-        const pick = current.hand[0];
-        this.liarThrow(current.id, [pick.uid], pick.value);
-      }
+      this.runSafe('liarTurnTimer', () => {
+        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
+        if (this.liarLastThrow && !this.liarMustChooseClaim) {
+          this.liarSkipTurn(current.id, true);
+        } else if (current.hand.length > 0) {
+          const pick = current.hand[0];
+          this.liarThrow(current.id, [pick.uid], pick.value);
+        } else {
+          this.advanceTurnIndex(1);
+          this.touch();
+          this.scheduleLiarTurn();
+          this.emitState();
+        }
+      });
     }, durationMs);
 
     if (current.isBot) {
       const delay = 1850 + Math.floor(Math.random() * 800);
       this.botTimer = setTimeout(() => {
-        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
-        this.runLiarBotTurn(current);
+        this.runSafe('liarBotTimer', () => {
+          if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
+          this.runLiarBotTurn(current);
+        });
       }, delay);
     }
   }
@@ -1352,7 +1527,9 @@ class UnoRoom {
       clearTimeout(this.liarBotChallengeTimer);
       this.liarBotChallengeTimer = null;
     }
-    const eligibleBots = this.players.filter((p) => p.isBot && p.id !== lastThrow.playerId);
+    const eligibleBots = this.players.filter(
+      (p) => p.isBot && !p.finishedRank && p.id !== lastThrow.playerId
+    );
     if (eligibleBots.length === 0) return;
 
     // Pick AT MOST ONE bot to evaluate calling LIAR (huge CPU savings on Render free tier!)
@@ -1370,15 +1547,26 @@ class UnoRoom {
 
     const delay = isFinalCheck ? (1500 + Math.floor(Math.random() * 1400)) : (1100 + Math.floor(Math.random() * 750));
     this.liarBotChallengeTimer = setTimeout(() => {
-      this.liarBotChallengeTimer = null;
-      if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
-      if (!this.liarLastThrow || this.liarLastThrow.playerId !== lastThrow.playerId) return;
-      this.triggerLiarReveal(challenger);
+      this.runSafe('liarBotChallengeTimer', () => {
+        this.liarBotChallengeTimer = null;
+        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
+        if (!this.liarLastThrow || this.liarLastThrow.playerId !== lastThrow.playerId) return;
+        if (challenger.finishedRank) return;
+        this.triggerLiarReveal(challenger);
+      });
     }, delay);
   }
 
   runLiarBotTurn(bot) {
-    if (!bot || bot.hand.length === 0) return;
+    if (!bot || bot.finishedRank || bot.hand.length === 0) {
+      // Never silently stall the turn!
+      this.liarMustChooseClaim = !this.liarLastThrow;
+      this.advanceTurnIndex(1);
+      this.touch();
+      this.scheduleLiarTurn();
+      this.emitState();
+      return;
+    }
 
     // Bot can also decide to SKIP its turn occasionally if it has zero matching cards
     if (this.liarLastThrow && !this.liarMustChooseClaim) {
@@ -1415,7 +1603,41 @@ class UnoRoom {
       selected = pool.slice(0, count).map((c) => c.uid);
     }
 
-    this.liarThrow(bot.id, selected, chosenClaim);
+    const res = this.liarThrow(bot.id, selected, chosenClaim);
+    if (res && res.error) {
+      // Failsafe: if bot throw was rejected for any reason, skip or advance cleanly
+      if (this.liarLastThrow && !this.liarMustChooseClaim) {
+        this.liarSkipTurn(bot.id, true);
+      } else {
+        this.advanceTurnIndex(1);
+        this.touch();
+        this.scheduleLiarTurn();
+        this.emitState();
+      }
+    }
+  }
+
+  completeLiarFinalCheck() {
+    if (this.liarFinalCheckTimer) {
+      clearTimeout(this.liarFinalCheckTimer);
+      this.liarFinalCheckTimer = null;
+    }
+    this.liarFinalCheckDeadline = null;
+    if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'play') return;
+
+    const current = this.liarLastThrow ? this.getPlayer(this.liarLastThrow.playerId) : this.getCurrentPlayer();
+    const fx = [];
+    if (current && current.hand.length === 0 && !current.finishedRank) {
+      const ended = this.handlePlayerFinished(current, fx);
+      if (ended) return;
+    }
+    this.liarLastThrow = null;
+    this.liarSkipAllVotes = {};
+    this.liarMustChooseClaim = true;
+    this.advanceTurnIndex(1);
+    this.touch();
+    this.scheduleLiarTurn();
+    this.emitFx(fx);
   }
 
   liarThrow(playerId, cardUids, declaredClaim) {
@@ -1474,19 +1696,11 @@ class UnoRoom {
       const capturedSeq = this.turnSeq;
 
       this.liarFinalCheckTimer = setTimeout(() => {
-        this.liarFinalCheckTimer = null;
-        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
-        this.liarFinalCheckDeadline = null;
-        const fx = [];
-        const ended = this.handlePlayerFinished(current, fx);
-        if (ended) return;
-        this.liarLastThrow = null;
-        this.liarSkipAllVotes = {};
-        this.liarMustChooseClaim = true;
-        this.advanceTurnIndex(1);
-        this.touch();
-        this.emitFx(fx);
-        this.scheduleLiarTurn();
+        this.runSafe('liarFinalCheckTimer', () => {
+          this.liarFinalCheckTimer = null;
+          if (this.phase !== 'playing' || this.turnSeq !== capturedSeq || this.liarSubPhase !== 'play') return;
+          this.completeLiarFinalCheck();
+        });
       }, checkMs);
 
       this.scheduleSingleBotChallenge(this.liarLastThrow, capturedSeq, true);
@@ -1587,8 +1801,8 @@ class UnoRoom {
         this.liarFinalCheckDeadline = null;
         this.advanceTurnIndex(1);
         this.touch();
-        this.emitFx(fx);
         this.scheduleLiarTurn();
+        this.emitFx(fx);
         return true;
       }
       this.resolveLiarRoundReset(`All skipped! ${lastPlayer ? lastPlayer.name : 'Player'} starts a fresh round & picks any claim!`);
@@ -1609,11 +1823,14 @@ class UnoRoom {
     this.liarFinalCheckDeadline = null;
     this.lastActionText = message;
     this.touch();
-    this.emitFx([{ type: 'liar_all_skip', playerId: lastPlayer ? lastPlayer.id : null }]);
     this.scheduleLiarTurn();
+    this.emitFx([{ type: 'liar_all_skip', playerId: lastPlayer ? lastPlayer.id : null }]);
   }
 
   triggerLiarReveal(challenger) {
+    if (this.phase !== 'playing' || this.settings.mode !== 'liar' || this.liarSubPhase !== 'play') return;
+    if (!this.liarLastThrow || !challenger || challenger.finishedRank) return;
+
     this.clearLiarActionTimers();
 
     const throwData = this.liarLastThrow;
@@ -1629,6 +1846,8 @@ class UnoRoom {
     this.liarSubPhase = 'reveal';
     this.liarFinalCheckDeadline = null;
     this.turnDeadline = null;
+    this.liarRevealDeadline = Date.now() + 3200;
+    this.liarRevealMeta = { isTruth, throwerId: thrower ? thrower.id : null, loserId: loser ? loser.id : null, nextLeaderId: nextLeader ? nextLeader.id : null };
     this.liarRevealData = {
       isTruth,
       claim: throwData.claim,
@@ -1662,38 +1881,56 @@ class UnoRoom {
     this.turnSeq++;
     const capturedSeq = this.turnSeq;
     this.liarRevealTimer = setTimeout(() => {
-      this.liarRevealTimer = null;
-      if (this.phase !== 'playing' || this.turnSeq !== capturedSeq) return;
-
-      const sweepCount = this.liarTablePile.length;
-      if (loser && sweepCount > 0) {
-        loser.hand.push(...this.liarTablePile);
-      }
-      this.liarTablePile = [];
-      this.discardPile = [];
-      this.liarLastThrow = null;
-      this.liarSkipAllVotes = {};
-      this.liarRevealData = null;
-
-      const fx = [{ type: 'liar_sweep', targetId: loser ? loser.id : null, count: sweepCount }];
-      if (isTruth && thrower && thrower.hand.length === 0) {
-        const ended = this.handlePlayerFinished(thrower, fx);
-        if (ended) return;
-      }
-
-      const leaderIdx = nextLeader && !nextLeader.finishedRank
-        ? this.players.findIndex((p) => p.id === nextLeader.id)
-        : this.getNextActiveIndex(this.turnIndex, 1);
-      this.turnIndex = leaderIdx >= 0 ? leaderIdx : 0;
-      this.liarSubPhase = 'play';
-      this.liarActiveClaim = null;
-      this.liarMustChooseClaim = true;
-      const leaderPlayer = this.getCurrentPlayer();
-      this.lastActionText = `${leaderPlayer ? leaderPlayer.name : 'Player'} starts a fresh round — pick any claim number!`;
-      this.touch();
-      this.emitFx(fx);
-      this.scheduleLiarTurn();
+      this.runSafe('liarRevealTimer', () => {
+        this.liarRevealTimer = null;
+        if (this.phase !== 'playing' || this.turnSeq !== capturedSeq) return;
+        this.completeLiarReveal();
+      });
     }, 3200);
+  }
+
+  completeLiarReveal() {
+    if (this.liarRevealTimer) {
+      clearTimeout(this.liarRevealTimer);
+      this.liarRevealTimer = null;
+    }
+    this.liarRevealDeadline = null;
+    if (this.phase !== 'playing' || this.settings.mode !== 'liar') return;
+
+    const meta = this.liarRevealMeta || {};
+    this.liarRevealMeta = null;
+    const loser = meta.loserId ? this.getPlayer(meta.loserId) : null;
+    const thrower = meta.throwerId ? this.getPlayer(meta.throwerId) : null;
+    const nextLeader = meta.nextLeaderId ? this.getPlayer(meta.nextLeaderId) : null;
+
+    const sweepCount = this.liarTablePile.length;
+    if (loser && !loser.finishedRank && sweepCount > 0) {
+      loser.hand.push(...this.liarTablePile);
+    }
+    this.liarTablePile = [];
+    this.discardPile = [];
+    this.liarLastThrow = null;
+    this.liarSkipAllVotes = {};
+    this.liarRevealData = null;
+
+    const fx = [{ type: 'liar_sweep', targetId: loser ? loser.id : null, count: sweepCount }];
+    if (meta.isTruth && thrower && !thrower.finishedRank && thrower.hand.length === 0) {
+      const ended = this.handlePlayerFinished(thrower, fx);
+      if (ended) return;
+    }
+
+    const leaderIdx = nextLeader && !nextLeader.finishedRank && nextLeader.hand.length > 0
+      ? this.players.findIndex((p) => p.id === nextLeader.id)
+      : this.getNextActiveIndex(this.turnIndex, 1);
+    this.turnIndex = leaderIdx >= 0 ? leaderIdx : 0;
+    this.liarSubPhase = 'play';
+    this.liarActiveClaim = null;
+    this.liarMustChooseClaim = true;
+    const leaderPlayer = this.getCurrentPlayer();
+    this.lastActionText = `${leaderPlayer ? leaderPlayer.name : 'Player'} starts a fresh round — pick any claim number!`;
+    this.touch();
+    this.scheduleLiarTurn();
+    this.emitFx(fx);
   }
 
   // ==================== SHARED UTILITIES ====================

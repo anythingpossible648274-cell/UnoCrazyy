@@ -41,6 +41,7 @@
     discardHistory: [],
     timerRaf: null,
     clientServerOffset: 0,
+    lastSyncRequestAt: 0,
     // Liar mode UI state
     liarSelectedUids: new Set(),
     liarChosenClaim: '9',
@@ -657,6 +658,11 @@
 
   function handleServerMessage(msg) {
     switch (msg.type) {
+      case 'pong':
+        if (network && network.handlePong) network.handlePong();
+        if (msg.serverNow) state.clientServerOffset = msg.serverNow - Date.now();
+        break;
+
       case 'rooms':
         renderOpenRooms(msg.rooms || []);
         break;
@@ -681,9 +687,24 @@
         break;
 
       case 'left':
+        sessionStorage.removeItem('uno_room_code');
+        sessionStorage.removeItem('uno_player_token');
+        break;
+
       case 'reconnect_failed':
         sessionStorage.removeItem('uno_room_code');
         sessionStorage.removeItem('uno_player_token');
+        if (state.view !== 'home' || state.room) {
+          confetti.stop();
+          state.room = null;
+          state.liarSelectedUids.clear();
+          state.lastRevealKey = null;
+          switchView('home');
+          appShell.dataset.activeColor = 'emerald';
+          appShell.dataset.side = 'light';
+          appShell.dataset.mode = 'classic';
+          showToast(msg.reason || 'Room expired or server restarted — create or join a new room.', true);
+        }
         break;
 
       case 'kicked':
@@ -1408,38 +1429,70 @@
       const interval = getFrameIntervalMs();
       if (interval === 0 || ts - lastDraw >= interval) {
         lastDraw = ts;
-        if (state.room && state.room.phase === 'playing' && state.room.turnDeadline) {
-          const isFinal = Boolean(state.room.liar && state.room.liar.isFinalCheck);
-          const durationMs = isFinal ? 5000 : (state.room.settings.turnTimerSec || 25) * 1000;
-          const now = Date.now() + state.clientServerOffset;
-          const remaining = Math.max(0, state.room.turnDeadline - now);
-          const pct = remaining / durationMs;
-          const offset = circumference * (1 - pct);
-          const urgent = remaining <= (isFinal ? 2500 : 5500);
-
-          if (!isFinal && state.room.currentPlayerId === state.room.youId && remaining > 0 && remaining <= 5000) {
-            const sec = Math.ceil(remaining / 1000);
-            if (sec !== state.lastTickSecond) {
-              state.lastTickSecond = sec;
-              sound.playTick();
-            }
-          }
-
-          const activePid = isFinal ? null : state.room.currentPlayerId;
-          const activeCircle = activePid ? document.querySelector(`[data-timer-for="${activePid}"]`) : null;
-          if (activeCircle) {
-            activeCircle.style.strokeDashoffset = String(offset);
-            activeCircle.classList.toggle('is-urgent', urgent);
-          }
-
+        const room = state.room;
+        if (room && room.phase === 'playing') {
+          const isReveal = Boolean(room.liar && room.liar.subPhase === 'reveal');
           const selfRing = $('self-timer-fg');
-          if (selfRing) {
-            if (!isFinal && state.room.currentPlayerId === state.room.youId) {
-              selfRing.style.strokeDashoffset = String(offset);
-              selfRing.classList.toggle('is-urgent', urgent);
-            } else {
+
+          if (!room.turnDeadline || isReveal) {
+            if (selfRing) {
               selfRing.style.strokeDashoffset = String(circumference);
               selfRing.classList.remove('is-urgent');
+            }
+          } else {
+            const isFinal = Boolean(room.liar && room.liar.isFinalCheck);
+            const durationMs = isFinal ? 5000 : (room.settings.turnTimerSec || 25) * 1000;
+            const now = Date.now() + state.clientServerOffset;
+            const rawDiff = room.turnDeadline - now;
+            const remaining = Math.max(0, rawDiff);
+            const pct = Math.min(1, remaining / durationMs);
+            const offset = circumference * (1 - pct);
+            const urgent = remaining <= (isFinal ? 2500 : 5500);
+
+            if (!isFinal && room.currentPlayerId === room.youId && remaining > 0 && remaining <= 5000) {
+              const sec = Math.ceil(remaining / 1000);
+              if (sec !== state.lastTickSecond) {
+                state.lastTickSecond = sec;
+                sound.playTick();
+              }
+            }
+
+            const activePid = isFinal ? null : room.currentPlayerId;
+            const activeCircle = activePid ? document.querySelector(`[data-timer-for="${activePid}"]`) : null;
+            if (activeCircle) {
+              activeCircle.style.strokeDashoffset = String(offset);
+              activeCircle.classList.toggle('is-urgent', urgent);
+            }
+
+            if (selfRing) {
+              if (!isFinal && room.currentPlayerId === room.youId) {
+                selfRing.style.strokeDashoffset = String(offset);
+                selfRing.classList.toggle('is-urgent', urgent);
+              } else {
+                selfRing.style.strokeDashoffset = String(circumference);
+                selfRing.classList.remove('is-urgent');
+              }
+            }
+
+            // Failsafe auto-resync if server hasn't advanced >3.5s past turnDeadline
+            if (rawDiff < -3500) {
+              const wallNow = Date.now();
+              if (wallNow - state.lastSyncRequestAt > 4000) {
+                state.lastSyncRequestAt = wallNow;
+                if (network) {
+                  if (network.ws && network.ws.readyState === WebSocket.OPEN) {
+                    network.send({ type: 'sync_state' });
+                  } else {
+                    network.connect();
+                  }
+                }
+              }
+              if (rawDiff < -5500) {
+                const ticker = $('action-ticker');
+                if (ticker && ticker.textContent !== 'Syncing table...') {
+                  ticker.textContent = 'Syncing table...';
+                }
+              }
             }
           }
         }
