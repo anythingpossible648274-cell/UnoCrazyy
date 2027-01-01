@@ -24,6 +24,13 @@
       <div class="felt-grain"></div>
     </div>
 
+    <!-- Live Admin Global Announcement Banner -->
+    <div id="announcement-banner" class="announcement-banner hidden" role="status" aria-live="polite">
+      <span class="ann-dot"></span>
+      <span id="announcement-text" class="ann-text"></span>
+      <button type="button" class="ann-close" id="btn-close-announcement" aria-label="Dismiss announcement">×</button>
+    </div>
+
     <!-- Global Sound, Graphics & Rules Floating Controls (Home / Lobby) -->
     <div class="floating-utils" id="floating-utils">
       <span class="conn-dot" id="conn-dot" title="Connected"></span>
@@ -59,6 +66,38 @@
           <span class="creator-handle">@NaahNotMeDude</span>
         </span>
       </a>
+
+      <!-- Account & Economy Hub Strip -->
+      <div class="account-bar glass-walnut" id="home-account-bar">
+        <button type="button" class="acct-profile-chip" id="btn-open-profile" title="View Account Stats & Match History">
+          <span class="acct-avatar-wrap" id="acct-avatar-wrap"></span>
+          <span class="acct-meta">
+            <span class="acct-name-row">
+              <span class="acct-name" id="acct-display-name">Guest</span>
+              <span class="acct-title-tag hidden" id="acct-title-tag"></span>
+            </span>
+            <span class="acct-lvl-row">
+              <span id="acct-level-label">Guest Mode</span>
+              <span class="acct-xp-track hidden" id="acct-xp-track"><span class="acct-xp-fill" id="acct-xp-fill"></span></span>
+            </span>
+          </span>
+        </button>
+
+        <div class="acct-coins-pill" id="acct-coins-pill" title="Virtual Coins (non-cashable)">
+          <span class="coin-dot">¢</span>
+          <span id="acct-coins-value">0</span>
+        </div>
+
+        <nav class="acct-nav" aria-label="Account hubs">
+          <button type="button" class="acct-btn" id="btn-open-store" title="CRAZYY STORE">Store</button>
+          <button type="button" class="acct-btn" id="btn-open-inventory" title="Inventory">Inv</button>
+          <button type="button" class="acct-btn" id="btn-open-rewards" title="Rewards & Redeem Codes">Rewards</button>
+          <button type="button" class="acct-btn" id="btn-open-friends" title="Friends & Social">Friends<span class="acct-badge hidden" id="friends-req-badge">0</span></button>
+          <button type="button" class="acct-btn" id="btn-open-leaderboard" title="Leaderboards">Top</button>
+          <button type="button" class="acct-btn acct-btn-admin hidden" id="btn-open-admin" title="Admin Panel">Admin</button>
+          <button type="button" class="acct-btn acct-btn-auth" id="btn-open-auth" title="Sign In or Switch Account">Login</button>
+        </nav>
+      </div>
 
       <div class="home-layout">
         <section class="home-hero">
@@ -129,10 +168,17 @@
               <span id="lobby-room-code">------</span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
             </button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-invite">Copy Invite Link</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-invite">Copy Link</button>
+            <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-lobby-invite">Invite Friends</button>
           </div>
 
-          <div class="seat-counter-chip" id="lobby-seat-count">1 / 7</div>
+          <div class="lobby-right-chips">
+            <div class="acct-coins-pill lobby-coins-pill hidden" id="lobby-coins-pill" title="Virtual Coins">
+              <span class="coin-dot">¢</span>
+              <span id="lobby-coins-value">0</span>
+            </div>
+            <div class="seat-counter-chip" id="lobby-seat-count">1 / 7</div>
+          </div>
         </header>
 
         <section class="lobby-felt-stage">
@@ -478,6 +524,12 @@
           </div>
           <p class="settings-note">120 FPS unlocks uncapped native animations on 120Hz displays (60Hz screens stay capped by hardware).</p>
         </div>
+
+        <div class="settings-legal">
+          <div class="legal-title">Legal &amp; Fair-Play Notice</div>
+          <p><strong>Fan-Made Tribute:</strong> UNO Royale (UnoCrazyy) is an independent fan-made card game and is <em>not</em> affiliated with, endorsed by, or sponsored by Mattel, Inc. or the official UNO&reg; trademark.</p>
+          <p><strong>Virtual Coins Only:</strong> Coins earned or spent in this game are purely virtual, non-transferable, non-refundable, and have zero real-world cash value. This game involves <strong>no gambling</strong>, no real-money wagering, and no paid random-reward or loot-box mechanics.</p>
+        </div>
       </div>
     </div>
 
@@ -603,12 +655,275 @@
         <p class="rotate-hint" id="rotate-hint">If your screen doesn't turn automatically, enable auto-rotate and turn your phone sideways.</p>
       </div>
     </div>
+    <!-- ==================== ACCOUNT & ECONOMY HUB MODALS ==================== -->
+
+    <!-- Auth Modal: Login / Signup / Guest -->
+    <div class="modal-backdrop hidden" id="modal-auth" role="dialog" aria-modal="true" aria-label="Account login">
+      <div class="hub-modal hub-modal-sm glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker">UNO ROYALE ACCOUNT</span>
+            <h2>Sign In or Play Guest</h2>
+          </div>
+          <button type="button" class="icon-btn" data-close-hub="modal-auth" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="hub-tabs" id="auth-tabs">
+          <button type="button" class="hub-tab is-active" data-auth-tab="login">Login</button>
+          <button type="button" class="hub-tab" data-auth-tab="signup">Sign Up</button>
+          <button type="button" class="hub-tab" data-auth-tab="guest">Guest</button>
+        </div>
+
+        <form id="form-auth-login" class="auth-form" autocomplete="on">
+          <div class="field-group">
+            <label for="auth-login-user" class="field-label">Username</label>
+            <input id="auth-login-user" type="text" maxlength="18" placeholder="Username" class="text-input" required />
+          </div>
+          <div class="field-group">
+            <label for="auth-login-pass" class="field-label">Password</label>
+            <input id="auth-login-pass" type="password" maxlength="64" placeholder="Password" class="text-input" required />
+          </div>
+          <div class="auth-error hidden" id="auth-login-error"></div>
+          <button type="submit" class="btn btn-primary btn-lg">Login</button>
+        </form>
+
+        <form id="form-auth-signup" class="auth-form hidden" autocomplete="off">
+          <div class="field-group">
+            <label for="auth-signup-user" class="field-label">Choose Username</label>
+            <input id="auth-signup-user" type="text" maxlength="18" placeholder="3–18 letters/numbers" class="text-input" required />
+          </div>
+          <div class="field-group">
+            <label for="auth-signup-pass" class="field-label">Choose Password</label>
+            <input id="auth-signup-pass" type="password" maxlength="64" placeholder="At least 4 characters" class="text-input" required />
+          </div>
+          <div class="auth-error hidden" id="auth-signup-error"></div>
+          <p class="settings-note">Includes 150 starter coins, a free cartoon avatar, saved XP/trophies, friends, and match history.</p>
+          <button type="submit" class="btn btn-primary btn-lg">Create Account</button>
+        </form>
+
+        <div id="auth-guest-panel" class="auth-form hidden">
+          <p class="settings-note">Jump right into a room with a random guest name. Guest progress, coins, friends, and match history are <strong>not saved</strong>.</p>
+          <button type="button" class="btn btn-secondary btn-lg" id="btn-continue-guest">Play as Guest</button>
+        </div>
+
+        <div id="auth-signed-in-bar" class="auth-signed-in-bar hidden">
+          <span id="auth-current-label"></span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-auth-logout">Logout</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Store Modal -->
+    <div class="modal-backdrop hidden" id="modal-store" role="dialog" aria-modal="true" aria-label="CRAZYY STORE">
+      <div class="hub-modal hub-modal-lg glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker">SPEND VIRTUAL COINS</span>
+            <h2>CRAZYY STORE</h2>
+          </div>
+          <div class="hub-header-right">
+            <div class="acct-coins-pill"><span class="coin-dot">¢</span><span id="store-coins-val">0</span></div>
+            <button type="button" class="icon-btn" data-close-hub="modal-store" aria-label="Close">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hub-tabs hub-tabs-scroll" id="store-cat-tabs">
+          <button type="button" class="hub-tab is-active" data-store-cat="all">All</button>
+          <button type="button" class="hub-tab" data-store-cat="card_skin">Card Skins</button>
+          <button type="button" class="hub-tab" data-store-cat="avatar">Avatars</button>
+          <button type="button" class="hub-tab" data-store-cat="frame">Frames</button>
+          <button type="button" class="hub-tab" data-store-cat="lobby_theme">Themes</button>
+          <button type="button" class="hub-tab" data-store-cat="entrance_fx">Entrances</button>
+          <button type="button" class="hub-tab" data-store-cat="emote">Emotes</button>
+          <button type="button" class="hub-tab" data-store-cat="title">Titles</button>
+        </div>
+        <div class="hub-scroll-body">
+          <div class="store-grid" id="store-items-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inventory Modal -->
+    <div class="modal-backdrop hidden" id="modal-inventory" role="dialog" aria-modal="true" aria-label="Inventory">
+      <div class="hub-modal hub-modal-lg glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker">OWNED COSMETICS</span>
+            <h2>Inventory</h2>
+          </div>
+          <button type="button" class="icon-btn" data-close-hub="modal-inventory" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="hub-tabs hub-tabs-scroll" id="inv-cat-tabs">
+          <button type="button" class="hub-tab is-active" data-inv-cat="all">All</button>
+          <button type="button" class="hub-tab" data-inv-cat="avatar">Avatars</button>
+          <button type="button" class="hub-tab" data-inv-cat="frame">Frames</button>
+          <button type="button" class="hub-tab" data-inv-cat="card_skin">Card Skins</button>
+          <button type="button" class="hub-tab" data-inv-cat="lobby_theme">Themes</button>
+          <button type="button" class="hub-tab" data-inv-cat="entrance_fx">Entrances</button>
+          <button type="button" class="hub-tab" data-inv-cat="emote">Emotes</button>
+          <button type="button" class="hub-tab" data-inv-cat="title">Titles</button>
+        </div>
+        <div class="hub-scroll-body">
+          <div class="store-grid" id="inv-items-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rewards, Missions & Redeem Code Modal -->
+    <div class="modal-backdrop hidden" id="modal-rewards" role="dialog" aria-modal="true" aria-label="Rewards and Redeem Codes">
+      <div class="hub-modal hub-modal-lg glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker">EARN COINS &amp; XP</span>
+            <h2>Rewards &amp; Redeem</h2>
+          </div>
+          <button type="button" class="icon-btn" data-close-hub="modal-rewards" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="hub-scroll-body">
+          <form id="form-redeem-code" class="redeem-box">
+            <input id="input-redeem-code" type="text" maxlength="24" placeholder="Enter promo redeem code" class="text-input code-input" />
+            <button type="submit" class="btn btn-primary btn-sm">Redeem</button>
+          </form>
+          <div id="rewards-event-banner" class="event-banner hidden"></div>
+          <h3 class="hub-section-title">Activity Rewards</h3>
+          <div class="reward-list" id="rewards-list"></div>
+          <h3 class="hub-section-title">Daily &amp; Weekly Missions</h3>
+          <div class="reward-list" id="missions-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Profile, Stats, Match History & Coin Ledger Modal -->
+    <div class="modal-backdrop hidden" id="modal-profile" role="dialog" aria-modal="true" aria-label="Account Profile and Stats">
+      <div class="hub-modal hub-modal-lg glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker">PRIVATE ACCOUNT OVERVIEW</span>
+            <h2 id="profile-modal-title">Profile &amp; Stats</h2>
+          </div>
+          <button type="button" class="icon-btn" data-close-hub="modal-profile" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="hub-tabs" id="profile-tabs">
+          <button type="button" class="hub-tab is-active" data-prof-tab="overview">Stats</button>
+          <button type="button" class="hub-tab" data-prof-tab="history">Match History</button>
+          <button type="button" class="hub-tab" data-prof-tab="ledger">Coin Log</button>
+          <button type="button" class="hub-tab" data-prof-tab="unlocks">Level Unlocks</button>
+        </div>
+        <div class="hub-scroll-body" id="profile-tab-body"></div>
+      </div>
+    </div>
+
+    <!-- Friends & Social Modal -->
+    <div class="modal-backdrop hidden" id="modal-friends" role="dialog" aria-modal="true" aria-label="Friends and Social">
+      <div class="hub-modal hub-modal-lg glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker">LIVE SOCIAL</span>
+            <h2>Friends &amp; Players</h2>
+          </div>
+          <button type="button" class="icon-btn" data-close-hub="modal-friends" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="hub-tabs" id="friends-tabs">
+          <button type="button" class="hub-tab is-active" data-fr-tab="list">Friends</button>
+          <button type="button" class="hub-tab" data-fr-tab="requests">Requests</button>
+          <button type="button" class="hub-tab" data-fr-tab="search">Search / Add</button>
+          <button type="button" class="hub-tab" data-fr-tab="recent">Recent</button>
+          <button type="button" class="hub-tab" data-fr-tab="blocked">Blocked</button>
+        </div>
+        <div class="hub-scroll-body" id="friends-tab-body"></div>
+      </div>
+    </div>
+
+    <!-- 9-Tab Leaderboards Modal -->
+    <div class="modal-backdrop hidden" id="modal-leaderboard" role="dialog" aria-modal="true" aria-label="Leaderboards">
+      <div class="hub-modal hub-modal-lg glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker">COMPETITIVE RANKINGS</span>
+            <h2>Leaderboards</h2>
+          </div>
+          <button type="button" class="icon-btn" data-close-hub="modal-leaderboard" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="hub-tabs hub-tabs-scroll" id="lb-tabs">
+          <button type="button" class="hub-tab is-active" data-lb-cat="global">Global</button>
+          <button type="button" class="hub-tab" data-lb-cat="weekly">Weekly</button>
+          <button type="button" class="hub-tab" data-lb-cat="monthly">Monthly</button>
+          <button type="button" class="hub-tab" data-lb-cat="most_wins">Most Wins</button>
+          <button type="button" class="hub-tab" data-lb-cat="streak">Streak</button>
+          <button type="button" class="hub-tab" data-lb-cat="xp">Highest XP</button>
+          <button type="button" class="hub-tab" data-lb-cat="liar">Best Liar</button>
+          <button type="button" class="hub-tab" data-lb-cat="flip">Best Flip</button>
+          <button type="button" class="hub-tab" data-lb-cat="active">Most Active</button>
+        </div>
+        <div class="hub-scroll-body">
+          <div class="lb-list" id="lb-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Admin Control Panel Modal (NaahNotMeDude) -->
+    <div class="modal-backdrop hidden" id="modal-admin" role="dialog" aria-modal="true" aria-label="Admin Panel">
+      <div class="hub-modal hub-modal-xl glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker">VIP ADMIN CONSOLE</span>
+            <h2>Admin Panel</h2>
+          </div>
+          <div class="hub-header-right">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-admin-backup">Download Backup</button>
+            <button type="button" class="icon-btn" data-close-hub="modal-admin" aria-label="Close">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hub-tabs hub-tabs-scroll" id="admin-tabs">
+          <button type="button" class="hub-tab is-active" data-adm-tab="stats">Stats</button>
+          <button type="button" class="hub-tab" data-adm-tab="players">Players</button>
+          <button type="button" class="hub-tab" data-adm-tab="coins">Coins</button>
+          <button type="button" class="hub-tab" data-adm-tab="codes">Redeem Codes</button>
+          <button type="button" class="hub-tab" data-adm-tab="store">Store</button>
+          <button type="button" class="hub-tab" data-adm-tab="rewards">Rewards</button>
+          <button type="button" class="hub-tab" data-adm-tab="missions">Missions</button>
+          <button type="button" class="hub-tab" data-adm-tab="events">Events</button>
+          <button type="button" class="hub-tab" data-adm-tab="announce">Announce</button>
+          <button type="button" class="hub-tab" data-adm-tab="flags">Flags &amp; Logs</button>
+        </div>
+        <div class="hub-scroll-body" id="admin-tab-body"></div>
+      </div>
+    </div>
+
+    <!-- Live Incoming Room Invite Modal -->
+    <div class="modal-backdrop hidden" id="modal-room-invite" role="dialog" aria-modal="true" aria-label="Room Invite">
+      <div class="alert-modal glass-walnut">
+        <span class="peek-kicker">UNO MATCH INVITE</span>
+        <h2 class="alert-title" id="invite-from-name">Friend</h2>
+        <p class="alert-message" id="invite-message">is inviting you to a UNO match!</p>
+        <div class="invite-actions">
+          <button type="button" class="btn btn-primary btn-lg" id="btn-accept-invite">Accept</button>
+          <button type="button" class="btn btn-ghost btn-lg" id="btn-reject-invite">Reject</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="/js/audio.js"></script>
   <script src="/js/cards.js"></script>
   <script src="/js/confetti.js"></script>
   <script src="/js/network.js"></script>
+  <script src="/js/account.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>

@@ -120,6 +120,25 @@
     setupOrientationGate();
 
     network = new window.UnoNetwork(handleServerMessage, handleConnStatus);
+    if (window.UnoAccount) {
+      window.UnoAccount.init({
+        send: (payload) => network.send(payload),
+        toast: (msg, kind) => showToast(msg, kind),
+        joinRoom: (code) => {
+          const name = (inputName.value || '').trim() || 'Player';
+          network.send({ type: 'join_room', code, name, avatar: state.selectedAvatar });
+        },
+        getCurrentRoomCode: () => (state.room ? state.room.code : null),
+        onAuthChange: (profile) => {
+          if (profile && profile.username) {
+            inputName.value = profile.username;
+            inputName.readOnly = true;
+          } else {
+            inputName.readOnly = false;
+          }
+        }
+      });
+    }
     startTimerLoop();
   }
 
@@ -767,9 +786,15 @@
     connDot.classList.remove('is-connecting', 'is-disconnected');
     if (status === 'connecting') connDot.classList.add('is-connecting');
     if (status === 'disconnected') connDot.classList.add('is-disconnected');
+    if (status === 'connected' && window.UnoAccount) {
+      window.UnoAccount.onConnected();
+    }
   }
 
   function handleServerMessage(msg) {
+    if (window.UnoAccount && window.UnoAccount.handleServerMessage(msg)) {
+      return;
+    }
     switch (msg.type) {
       case 'pong':
         if (network && network.handlePong) network.handlePong();
@@ -1017,11 +1042,14 @@
         const canRemove = host && !isYou;
         const canSwapTeam = isTeam && (isYou || host);
         const vip = isVipName(p.name);
+        const frameCls = (p.cosmetics && p.cosmetics.frameClass) || '';
+        const titleTxt = (p.cosmetics && p.cosmetics.titleText) || '';
         const teamCls = isTeam && p.team ? `is-team-${p.team.toLowerCase()}` : '';
         items.push(`<div class="lobby-seat ${isYou ? 'is-you' : ''} ${vip ? 'is-vip' : ''} ${teamCls}" style="--seat-color:${p.accent}">
           ${canRemove ? `<button type="button" class="lobby-seat-kick" data-kick="${p.id}" title="Remove player" aria-label="Remove ${escapeHtml(p.name)}">×</button>` : ''}
-          <div class="lobby-seat-avatar">${window.UnoCards.renderAvatarSVG(p.avatar)}</div>
+          <div class="lobby-seat-avatar ${escapeHtml(frameCls)}">${window.UnoCards.renderAvatarSVG(p.avatar)}</div>
           <span class="lobby-seat-name ${vip ? 'is-vip-name' : ''}">${renderPlayerNameHTML(p.name)}${isYou ? `<span class="seat-you-suffix">${vip ? 'You' : ' (You)'}</span>` : ''}</span>
+          ${titleTxt ? `<span class="acct-title-tag">${escapeHtml(titleTxt)}</span>` : ''}
           ${
             isTeam
               ? `<button type="button" class="team-swap-pill ${p.team === 'B' ? 'is-b' : 'is-a'}" data-swap-team="${p.id}" ${canSwapTeam ? '' : 'disabled'} title="${canSwapTeam ? 'Tap to swap team' : ''}">TEAM ${p.team || '?'} ${canSwapTeam ? '⇄' : ''}</button>`
@@ -1228,7 +1256,7 @@
                 <circle class="tr-bg" cx="30" cy="30" r="27"/>
                 <circle class="tr-fg" data-timer-for="${p.id}" cx="30" cy="30" r="27"/>
               </svg>
-              <div class="seat-avatar">${window.UnoCards.renderAvatarSVG(p.avatar)}</div>
+              <div class="seat-avatar ${escapeHtml((p.cosmetics && p.cosmetics.frameClass) || '')}">${window.UnoCards.renderAvatarSVG(p.avatar)}</div>
             </div>
             <div class="opp-info">
               <div class="opp-name-row">

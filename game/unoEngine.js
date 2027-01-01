@@ -440,7 +440,7 @@ class UnoRoom {
     return { accent, avatar };
   }
 
-  addPlayer(rawName, preferredAvatar = null, isBot = false) {
+  addPlayer(rawName, preferredAvatar = null, isBot = false, extraMeta = null) {
     if (this.players.length >= MAX_PLAYERS) {
       return { error: 'Room is full (max 7 players).' };
     }
@@ -462,7 +462,7 @@ class UnoRoom {
     }
 
     const appearance = this.pickSeatAppearance();
-    const validAvatars = ['spade', 'crown', 'diamond', 'star', 'flame', 'moon', 'bolt', 'heart'];
+    const validAvatars = ['spade', 'crown', 'diamond', 'star', 'flame', 'moon', 'bolt', 'heart', 'boy', 'girl', 'man', 'woman', 'cat'];
     const avatar = preferredAvatar && validAvatars.includes(preferredAvatar) ? preferredAvatar : appearance.avatar;
 
     const counts = this.getTeamCounts();
@@ -471,6 +471,8 @@ class UnoRoom {
     const player = {
       id: randomId(isBot ? 'b' : 'p'),
       token: randomId('tok'),
+      accountId: extraMeta && extraMeta.accountId ? extraMeta.accountId : null,
+      cosmetics: extraMeta && extraMeta.cosmetics ? { ...extraMeta.cosmetics } : null,
       name,
       avatar,
       accent: appearance.accent,
@@ -2469,6 +2471,18 @@ class UnoRoom {
       pointsEarned
     });
     this.emitFx(fx);
+    this.onEvent({
+      type: 'round_complete',
+      summary: this.lastRoundSummary,
+      players: this.players.map((p) => ({
+        id: p.id,
+        accountId: p.accountId || null,
+        name: p.name,
+        isBot: p.isBot,
+        team: p.team || null,
+        finishedRank: p.finishedRank || 0
+      }))
+    });
   }
 
   describeCard(face, chosenColor) {
@@ -2642,6 +2656,8 @@ class UnoRoom {
             : [];
         return {
           id: p.id,
+          accountId: p.accountId || null,
+          cosmetics: p.cosmetics || null,
           name: p.name,
           avatar: p.avatar,
           accent: p.accent,

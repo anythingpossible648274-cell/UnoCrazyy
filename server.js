@@ -5,6 +5,8 @@ const path = require('path');
 const express = require('express');
 const { WebSocketServer, WebSocket } = require('ws');
 const { UnoRoom, randomRoomCode, MAX_PLAYERS } = require('./game/unoEngine');
+const { GameDB } = require('./game/db');
+const { handleAccountMessage } = require('./game/accountHandlers');
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const HOST =
@@ -17,8 +19,10 @@ const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+const db = new GameDB();
+
 const rooms = new Map(); // code -> UnoRoom
-const socketsByClient = new Map(); // ws -> { roomCode, playerId, token }
+const socketsByClient = new Map(); // ws -> { roomCode, playerId, token, userId, sessionToken, isGuest }
 const roomSockets = new Map(); // code -> Set<ws>
 
 function getRoomSockets(code) {
@@ -61,6 +65,69 @@ function broadcastRoomFxOnly(room, fx) {
   for (const ws of set) {
     if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 256 * 1024) {
       try { ws.send(serialized); } catch {}
+    }
+  }
+}
+
+function getOnlineUserIds() {
+  const ids = new Set();
+  for (const meta of socketsByClient.values()) {
+    if (meta && meta.userId) ids.add(meta.userId);
+  }
+  return ids;
+}
+
+function sendToUser(userId, payload) {
+  if (!userId) return;
+  for (const [ws, meta] of socketsByClient.entries()) {
+    if (meta && meta.userId === userId) {
+      safeSend(ws, payload);
+    }
+  }
+}
+
+function broadcastGlobal(payload) {
+  const serialized = JSON.stringify(payload);
+  for (const ws of socketsByClient.keys()) {
+    if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 256 * 1024) {
+      try { ws.send(serialized); } catch {}
+    }
+  }
+}
+
+function broadcastFriendsForUser(userId) {
+  const user = db.data.users[userId];
+  if (!user) return;
+  sendToUser(userId, {
+    type: 'friends_data',
+    ...db.getFriendsSnapshot(user, getOnlineUserIds())
+  });
+}
+
+function pushAccountUpdate(userId) {
+  const user = db.data.users[userId];
+  if (!user) return;
+  sendToUser(userId, {
+    type: 'account_update',
+    profile: db.getPrivateProfile(user)
+  });
+}
+
+function syncUserCosmeticsInRooms(user) {
+  if (!user) return;
+  const avatarKey = db.getAvatarKeyForUser(user);
+  const cosmetics = db.getCosmeticsForUser(user);
+  for (const room of rooms.values()) {
+    let changed = false;
+    for (const p of room.players) {
+      if (p.accountId === user.id) {
+        p.avatar = avatarKey;
+        p.cosmetics = cosmetics;
+        changed = true;
+      }
+    }
+    if (changed) {
+      broadcastRoomState(room);
     }
   }
 }
@@ -137,7 +204,7 @@ function broadcastLobbyList() {
   }
 }
 
-function createRoomInstance(hostName, hostAvatar, isPublic = true) {
+function createRoomInstance(hostName, hostAvatar, isPublic = true, hostExtraMeta = null) {
   let code = randomRoomCode();
   while (rooms.has(code)) code = randomRoomCode();
 
@@ -152,8 +219,48 @@ function createRoomInstance(hostName, hostAvatar, isPublic = true) {
       } else {
         broadcastRoomFxOnly(room, evt.fx);
       }
+    } else if (evt.type === 'round_complete') {
+      const summary = evt.summary || {};
+      const isTeam = Boolean(room.isTeamMode && room.isTeamMode());
+      const teamFormat = room.teamFormat || 'single';
+      const winningTeam = summary.winningTeam || null;
+      const mode = room.mode || 'classic';
+      const participants = evt.players || [];
+
+      for (const p of participants) {
+        if (!p.accountId) continue;
+        const won = isTeam
+          ? Boolean(winningTeam && p.team === winningTeam)
+          : p.finishedRank === 1 || p.id === summary.winnerId;
+        const opponentSummaries = participants
+          .filter((op) => op.id !== p.id && op.accountId)
+          .map((op) => ({ userId: op.accountId, username: op.name }));
+        try {
+          const reward = db.recordMatchResult(p.accountId, {
+            won,
+            rank: p.finishedRank || 0,
+            mode,
+            isTeam,
+            teamFormat,
+            opponentSummaries
+          });
+          if (reward) {
+            sendToUser(p.accountId, {
+              type: 'match_rewards',
+              reward
+            });
+            pushAccountUpdate(p.accountId);
+          }
+        } catch (err) {
+          console.error('[DB] recordMatchResult error:', err);
+        }
+      }
     }
   });
+  if (hostExtraMeta && room.players[0]) {
+    room.players[0].accountId = hostExtraMeta.accountId || null;
+    room.players[0].cosmetics = hostExtraMeta.cosmetics ? { ...hostExtraMeta.cosmetics } : null;
+  }
   rooms.set(code, room);
   return room;
 }
@@ -212,6 +319,20 @@ app.get('/api/rooms', (_req, res) => {
   res.json({ rooms: getOpenRoomsList() });
 });
 
+app.get('/api/admin/backup', (req, res) => {
+  const token = req.query.token || (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const user = token ? db.getUserBySession(String(token)) : null;
+  if (!user || user.role !== 'admin') {
+    res.status(403).json({ error: 'Admin authentication required.' });
+    return;
+  }
+  const snapshot = db.getSafeBackupSnapshot();
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Content-Disposition', `attachment; filename="uno-royale-backup-${stamp}.json"`);
+  res.send(JSON.stringify(snapshot, null, 2));
+});
+
 // SPA fallback
 app.use((req, res, next) => {
   if (req.method === 'GET' && !req.path.startsWith('/api/')) {
@@ -226,7 +347,14 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 wss.on('connection', (ws) => {
   ws.isAlive = true;
-  socketsByClient.set(ws, { roomCode: null, playerId: null, token: null });
+  socketsByClient.set(ws, {
+    roomCode: null,
+    playerId: null,
+    token: null,
+    userId: null,
+    sessionToken: null,
+    isGuest: false
+  });
   safeSend(ws, { type: 'rooms', rooms: getOpenRoomsList() });
 
   ws.on('pong', () => {
@@ -247,6 +375,22 @@ wss.on('connection', (ws) => {
     if (!meta) return;
 
     try {
+      const handledAccount = handleAccountMessage({
+        msg,
+        ws,
+        meta,
+        db,
+        rooms,
+        safeSend,
+        getOnlineUserIds,
+        sendToUser,
+        broadcastGlobal,
+        broadcastFriendsForUser,
+        pushAccountUpdate,
+        syncUserCosmeticsInRooms
+      });
+      if (handledAccount) return;
+
     switch (msg.type) {
       case 'ping': {
         safeSend(ws, { type: 'pong', serverNow: Date.now() });
@@ -277,7 +421,19 @@ wss.on('connection', (ws) => {
 
       case 'create_room': {
         detachSocketFromRoom(ws, true);
-        const room = createRoomInstance(msg.name, msg.avatar, msg.isPublic !== false);
+        const authUser = meta.userId ? db.data.users[meta.userId] : null;
+        if (authUser && db.isUserBanned(authUser)) {
+          safeSend(ws, { type: 'auth_cleared', reason: 'Your account has been suspended or banned.' });
+          meta.userId = null;
+          meta.sessionToken = null;
+          break;
+        }
+        const hostName = authUser ? authUser.username : msg.name;
+        const hostAvatar = authUser ? db.getAvatarKeyForUser(authUser) : msg.avatar;
+        const extraMeta = authUser
+          ? { accountId: authUser.id, cosmetics: db.getCosmeticsForUser(authUser) }
+          : null;
+        const room = createRoomInstance(hostName, hostAvatar, msg.isPublic !== false, extraMeta);
         const host = room.players[0];
 
         meta.roomCode = room.code;
@@ -330,7 +486,19 @@ wss.on('connection', (ws) => {
           }
         }
 
-        const res = room.addPlayer(msg.name, msg.avatar, false);
+        const authUser = meta.userId ? db.data.users[meta.userId] : null;
+        if (authUser && db.isUserBanned(authUser)) {
+          safeSend(ws, { type: 'auth_cleared', reason: 'Your account has been suspended or banned.' });
+          meta.userId = null;
+          meta.sessionToken = null;
+          break;
+        }
+        const joinName = authUser ? authUser.username : msg.name;
+        const joinAvatar = authUser ? db.getAvatarKeyForUser(authUser) : msg.avatar;
+        const extraMeta = authUser
+          ? { accountId: authUser.id, cosmetics: db.getCosmeticsForUser(authUser) }
+          : null;
+        const res = room.addPlayer(joinName, joinAvatar, false, extraMeta);
         if (res.error) {
           safeSend(ws, { type: 'error', message: res.error });
           break;
@@ -608,8 +776,15 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    const meta = socketsByClient.get(ws);
+    const closedUserId = meta ? meta.userId : null;
     detachSocketFromRoom(ws, false); // keep seat alive for reconnect!
     socketsByClient.delete(ws);
+    if (closedUserId && db.data.users[closedUserId]) {
+      for (const fid of db.data.users[closedUserId].friends || []) {
+        broadcastFriendsForUser(fid);
+      }
+    }
   });
 });
 
