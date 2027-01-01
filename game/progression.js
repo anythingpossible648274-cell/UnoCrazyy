@@ -130,6 +130,10 @@ const DEFAULT_STORE_ITEMS = [
   { id: 'title_none', name: 'No Title', category: 'title', price: 0, free: true, titleText: '' },
   { id: 'title_rookie', name: 'Card Shark', category: 'title', price: 400, titleText: 'CARD SHARK', desc: 'Show off under your name.' },
   { id: 'title_bluffer', name: 'Master Bluffer', category: 'title', price: 750, titleText: 'BLUFFER', desc: 'Made for Liar mode legends.' },
+  { id: 'title_skill_issue', name: 'Skill Issue', category: 'title', price: 500, titleText: 'SKILL ISSUE', desc: 'Blame the cards, not the player.' },
+  { id: 'title_innocent_face', name: 'Innocent Face', category: 'title', price: 550, titleText: 'INNOCENT FACE', desc: 'Totally not holding a +4.' },
+  { id: 'title_trust_issues', name: 'Trust Issues', category: 'title', price: 650, titleText: 'TRUST ISSUES', desc: 'Never believe a Liar claim.' },
+  { id: 'title_terimeekii', name: 'TeriMeeKii', category: 'title', price: 800, titleText: 'TERIMEEKII', desc: 'Signature meme title.' },
   { id: 'title_legend_lv50', name: 'LEGEND', category: 'title', price: 0, unlockLevel: 50, titleText: 'LEGEND', desc: 'Exclusive prestige title (Unlocked at Lv 50).' }
 ];
 

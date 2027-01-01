@@ -86,7 +86,8 @@ function createEmptyDb() {
     adminAudit: [],      // { id, actor, action, target, detail, createdAt }
     meta: {
       totalMatches: 0,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      addedSeedIds: []
     }
   };
 }
@@ -277,6 +278,31 @@ class GameDB {
     if (!Array.isArray(this.data.missions) || this.data.missions.length === 0) {
       this.data.missions = DEFAULT_MISSIONS.map((m) => ({ ...m }));
     }
+
+    // One-time seed migration for newly added default store items (safe for existing MongoDB Atlas DBs)
+    if (!this.data.meta || typeof this.data.meta !== 'object') {
+      this.data.meta = { totalMatches: 0, createdAt: Date.now() };
+    }
+    if (!Array.isArray(this.data.meta.addedSeedIds)) {
+      this.data.meta.addedSeedIds = [];
+    }
+    const ONE_TIME_SEED_IDS = [
+      'title_skill_issue',
+      'title_innocent_face',
+      'title_trust_issues',
+      'title_terimeekii'
+    ];
+    let seededNew = false;
+    for (const seedId of ONE_TIME_SEED_IDS) {
+      if (this.data.meta.addedSeedIds.includes(seedId)) continue;
+      if (!this.data.storeItems.some((i) => i.id === seedId)) {
+        const def = DEFAULT_STORE_ITEMS.find((i) => i.id === seedId);
+        if (def) this.data.storeItems.push({ ...def });
+      }
+      this.data.meta.addedSeedIds.push(seedId);
+      seededNew = true;
+    }
+    if (seededNew) this.saveNow();
 
     // Seed Admin account: NaahNotMeDude (password read from env ADMIN_SEED_PASS or initial default hashed immediately)
     const adminKey = 'naahnotmedude';
