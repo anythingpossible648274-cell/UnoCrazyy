@@ -502,6 +502,7 @@ wss.on('connection', (ws) => {
           break;
         }
         const guestRawName = String(msg.name || (meta.guestProfile && meta.guestProfile.username) || '').trim();
+        let hostName = authUser ? authUser.username : guestRawName;
         if (!authUser) {
           const check = hostName.replace(/[^\w\-]/g, '').toLowerCase();
           if (check && db.data.usernameIndex[check]) {
@@ -509,6 +510,10 @@ wss.on('connection', (ws) => {
             break;
           }
           if (!hostName) hostName = `Player${Math.floor(1 + Math.random() * 100)}`;
+          if (meta.guestProfile) {
+            meta.guestProfile.username = hostName;
+            safeSend(ws, { type: 'account_update', profile: meta.guestProfile });
+          }
         }
         const hostAvatar = authUser
           ? db.getAvatarKeyForUser(authUser)
@@ -584,7 +589,10 @@ wss.on('connection', (ws) => {
             break;
           }
           if (!joinName) joinName = `Player${Math.floor(1 + Math.random() * 100)}`;
-          if (meta.guestProfile) meta.guestProfile.username = joinName;
+          if (meta.guestProfile) {
+            meta.guestProfile.username = joinName;
+            safeSend(ws, { type: 'account_update', profile: meta.guestProfile });
+          }
         }
         const joinAvatar = authUser
           ? db.getAvatarKeyForUser(authUser)
