@@ -66,12 +66,28 @@
     return String(itemId).replace(/^avatar_/, '') || 'boy';
   }
 
+  function hasEntered() {
+    return Boolean(state.profile || state.isGuest);
+  }
+
+  function syncAuthCloseButton() {
+    const closeBtn = $('btn-close-auth');
+    if (closeBtn) {
+      closeBtn.classList.toggle('hidden', !hasEntered());
+    }
+  }
+
   function openModal(id) {
+    if (id === 'modal-auth') syncAuthCloseButton();
     const el = $(id);
     if (el) el.classList.remove('hidden');
   }
 
   function closeModal(id) {
+    if (id === 'modal-auth' && !hasEntered()) {
+      syncAuthCloseButton();
+      return;
+    }
     const el = $(id);
     if (el) el.classList.add('hidden');
   }
@@ -155,7 +171,7 @@
         avatarWrap.innerHTML = window.UnoCards.renderAvatarSVG(key);
       }
       if (adminBtn) adminBtn.classList.toggle('hidden', p.role !== 'admin');
-      if (authBtn) authBtn.textContent = 'Account';
+      if (authBtn) authBtn.textContent = 'Acct';
       if (signedInBar && currentLabel) {
         signedInBar.classList.remove('hidden');
         currentLabel.innerHTML = `Signed in as <strong>${esc(p.username)}</strong> (${esc(p.id)})`;
@@ -185,6 +201,7 @@
     }
 
     applyCosmeticsToShell();
+    syncAuthCloseButton();
     renderAnnouncementBanner();
     onAuthChangeFn(p);
   }
@@ -194,8 +211,10 @@
     const banner = $('announcement-banner');
     const textEl = $('announcement-text');
     if (!banner || !textEl) return;
-    if (ann && ann.message && sessionStorage.getItem('uno_dismiss_ann') !== String(ann.at)) {
-      textEl.textContent = ann.message;
+    const msgText = ann && (ann.message || ann.text);
+    const annId = ann && (ann.at || ann.createdAt || ann.id);
+    if (msgText && sessionStorage.getItem('uno_dismiss_ann') !== String(annId)) {
+      textEl.textContent = msgText;
       banner.classList.remove('hidden');
     } else {
       banner.classList.add('hidden');
@@ -259,7 +278,7 @@
       return;
     }
     grid.innerHTML = items.map((item) => {
-      const isOwned = owned.has(item.id) || item.free;
+      const isOwned = owned.has(item.id) || Boolean(item.free);
       const isEquipped = equipped[equippedKeyForCategory(item.category)] === item.id;
       const levelLock = item.unlockLevel && (!p || p.level < item.unlockLevel) && !isOwned;
       let actionHtml = '';
@@ -270,11 +289,11 @@
       } else if (isOwned) {
         actionHtml = `<button type="button" class="btn btn-secondary btn-sm" data-equip-id="${esc(item.id)}">Equip</button>`;
       } else if (levelLock) {
-        actionHtml = `<span class="hub-pill is-locked">Lv ${item.unlockLevel}</span>`;
+        actionHtml = `<span class="hub-pill is-locked">Lv ${item.unlockLevel} Lock</span>`;
       } else {
         actionHtml = `<button type="button" class="btn btn-primary btn-sm" data-buy-id="${esc(item.id)}">Buy · ¢${item.price}</button>`;
       }
-      return `<div class="store-card">
+      return `<div class="store-card ${isOwned ? '' : 'is-unowned'}">
         <div class="store-preview">${previewMarkup(item)}</div>
         <div class="store-info">
           <div class="store-name">${esc(item.name)}</div>
@@ -365,6 +384,39 @@
     }
   }
 
+  function renderProfileCosmeticGrid(categories, emptyMsg) {
+    const p = state.profile;
+    const owned = new Set((p && p.inventory) || []);
+    const equipped = (p && p.equipped) || {};
+    const items = (state.store.items || []).filter((i) => categories.includes(i.category) && i.active !== false);
+    if (!items.length) {
+      return `<div class="hub-empty">${esc(emptyMsg)}</div>`;
+    }
+    return `<div class="store-grid">${items.map((item) => {
+      const isOwned = owned.has(item.id) || Boolean(item.free);
+      const isEquipped = equipped[equippedKeyForCategory(item.category)] === item.id;
+      const levelLock = item.unlockLevel && (!p || p.level < item.unlockLevel) && !isOwned;
+      let actionHtml = '';
+      if (isEquipped) {
+        actionHtml = `<span class="hub-pill is-equipped">Equipped</span>`;
+      } else if (isOwned) {
+        actionHtml = `<button type="button" class="btn btn-secondary btn-sm" data-equip-id="${esc(item.id)}">Equip</button>`;
+      } else if (levelLock) {
+        actionHtml = `<span class="hub-pill is-locked">Lv ${item.unlockLevel} Lock</span>`;
+      } else {
+        actionHtml = `<button type="button" class="btn btn-primary btn-sm" data-buy-id="${esc(item.id)}">Buy · ¢${item.price}</button>`;
+      }
+      return `<div class="store-card ${isOwned ? '' : 'is-unowned'}">
+        <div class="store-preview">${previewMarkup(item)}</div>
+        <div class="store-info">
+          <div class="store-name">${esc(item.name)}</div>
+          <div class="store-desc">${esc(item.desc || '')}</div>
+          <div class="store-actions">${actionHtml}</div>
+        </div>
+      </div>`;
+    }).join('')}</div>`;
+  }
+
   // ==================== PROFILE, STATS, HISTORY, LEDGER ====================
   function renderProfile() {
     const body = $('profile-tab-body');
@@ -376,7 +428,11 @@
     if (state.profTab === 'overview') {
       const s = p.stats || {};
       const winRate = s.matchesPlayed ? Math.round((s.wins / s.matchesPlayed) * 100) : 0;
-      const pct = p.nextLevelXp ? Math.min(100, Math.round((p.xpIntoLevel / p.nextLevelXp) * 100)) : 100;
+      const curXp = p.currentXp != null ? p.currentXp : (p.xpIntoLevel || 0);
+      const pct = typeof p.progressPct === 'number'
+        ? Math.min(100, Math.max(0, p.progressPct))
+        : (p.nextLevelXp ? Math.min(100, Math.round((curXp / p.nextLevelXp) * 100)) : 100);
+      const rankLabel = p.rank && typeof p.rank === 'object' ? p.rank.name : (p.rank || 'Rookie');
       body.innerHTML = `
         <div class="prof-hero">
           <div class="acct-avatar-wrap lg ${(p.cosmetics && p.cosmetics.frameClass) || ''}">
@@ -384,9 +440,9 @@
           </div>
           <div class="prof-hero-meta">
             <div class="prof-hero-name">${formatNameHTML(p.username)} ${p.role === 'admin' ? '<span class="hub-pill is-admin">ADMIN</span>' : ''}</div>
-            <div class="prof-hero-rank">Level ${p.level} · <strong>${esc(p.rank)}</strong> · Total XP: ${Number(p.totalXp || 0).toLocaleString()}</div>
+            <div class="prof-hero-rank">Level ${p.level} · <strong>${esc(rankLabel)}</strong> · Total XP: ${Number(p.totalXp || 0).toLocaleString()}</div>
             <div class="prof-xp-bar"><span style="width:${pct}%"></span></div>
-            <div class="prof-xp-caption">${Number(p.xpIntoLevel || 0).toLocaleString()} / ${Number(p.nextLevelXp || 0).toLocaleString()} XP to Level ${p.level + 1}</div>
+            <div class="prof-xp-caption">${Number(curXp).toLocaleString()} / ${Number(p.nextLevelXp || 0).toLocaleString()} XP to Level ${p.level + 1}</div>
           </div>
         </div>
         <div class="stat-grid">
@@ -403,6 +459,48 @@
           <div class="stat-card"><span>Liar Wins</span><strong>${s.liarWins || 0}</strong></div>
           <div class="stat-card"><span>Team Wins</span><strong>${s.teamWins || 0}</strong></div>
         </div>`;
+    } else if (state.profTab === 'avatar') {
+      body.innerHTML = `<h3 class="hub-section-title">Avatars (Free &amp; Unlockable)</h3>` + renderProfileCosmeticGrid(['avatar'], 'No avatars available.');
+    } else if (state.profTab === 'frame') {
+      body.innerHTML = `<h3 class="hub-section-title">Profile Frames</h3>` + renderProfileCosmeticGrid(['frame'], 'No frames available.');
+    } else if (state.profTab === 'card_skin') {
+      body.innerHTML = `<h3 class="hub-section-title">Card Skins &amp; Backs</h3>` + renderProfileCosmeticGrid(['card_skin'], 'No card skins available.');
+    } else if (state.profTab === 'lobby_theme') {
+      body.innerHTML = `<h3 class="hub-section-title">Lobby &amp; Table Themes</h3>` + renderProfileCosmeticGrid(['lobby_theme'], 'No themes available.');
+    } else if (state.profTab === 'extras') {
+      body.innerHTML = `<h3 class="hub-section-title">Emotes, Entrances &amp; Titles</h3>` + renderProfileCosmeticGrid(['emote', 'entrance_fx', 'title'], 'No extras available.');
+    } else if (state.profTab === 'missions') {
+      const rewards = p.rewards || [];
+      const missions = p.missions || [];
+      body.innerHTML = `
+        <h3 class="hub-section-title">Daily &amp; Weekly Missions</h3>
+        <div class="reward-list">${missions.length ? missions.map((m) => {
+          const claimed = Boolean(m.claimed);
+          const canClaim = Boolean((m.canClaim || m.claimable) && !claimed);
+          return `<div class="reward-row ${claimed ? 'is-done' : ''}">
+            <div>
+              <div class="reward-title">${esc(m.title || m.name)}</div>
+              <div class="reward-meta">${esc(m.desc || '')} · +${m.coins}¢ · +${m.xp || 0} XP · ${esc(m.period || 'daily')}</div>
+            </div>
+            ${claimed
+              ? `<span class="hub-pill is-equipped">Claimed</span>`
+              : `<button type="button" class="btn ${canClaim ? 'btn-primary' : 'btn-ghost'} btn-sm" ${canClaim ? '' : 'disabled'} data-claim-mission="${esc(m.id)}">${canClaim ? 'Claim' : `${m.progress || 0}/${m.target || 1}`}</button>`}
+          </div>`;
+        }).join('') : '<div class="hub-empty">No active missions right now.</div>'}</div>
+        <h3 class="hub-section-title">Activity Rewards</h3>
+        <div class="reward-list">${rewards.length ? rewards.map((r) => {
+          const claimed = Boolean(r.claimed);
+          const canClaim = Boolean((r.canClaim || r.claimable) && !claimed);
+          return `<div class="reward-row ${claimed ? 'is-done' : ''}">
+            <div>
+              <div class="reward-title">${esc(r.title || r.name)}</div>
+              <div class="reward-meta">+${r.coins}¢ · +${r.xp || 0} XP · ${esc(r.type === 'daily' ? 'Daily' : 'One-Time')}</div>
+            </div>
+            ${claimed
+              ? `<span class="hub-pill is-equipped">Claimed</span>`
+              : `<button type="button" class="btn ${canClaim ? 'btn-primary' : 'btn-ghost'} btn-sm" ${canClaim ? '' : 'disabled'} data-claim-reward="${esc(r.id)}">${canClaim ? 'Claim' : `${r.progress || 0}/${r.target || 1}`}</button>`}
+          </div>`;
+        }).join('') : '<div class="hub-empty">No active rewards right now.</div>'}</div>`;
     } else if (state.profTab === 'history') {
       const hist = p.matchHistory || [];
       body.innerHTML = hist.length
@@ -424,14 +522,14 @@
           </div>`).join('')}</div>`
         : `<div class="hub-empty">No coin transactions yet.</div>`;
     } else if (state.profTab === 'unlocks') {
-      const unlocks = state.store.levelUnlocks || [];
-      body.innerHTML = `<div class="reward-list">${unlocks.map((u) => {
+      const unlocks = p.levelUnlocks || state.store.levelUnlocks || [];
+      body.innerHTML = `<div class="reward-list">${unlocks.length ? unlocks.map((u) => {
         const unlocked = p.level >= u.level;
         return `<div class="reward-row ${unlocked ? 'is-done' : ''}">
           <div><strong>Level ${u.level}</strong> — ${esc(u.name)}</div>
           <span class="hub-pill ${unlocked ? 'is-equipped' : 'is-locked'}">${unlocked ? 'Unlocked' : `Need Lv ${u.level}`}</span>
         </div>`;
-      }).join('')}</div>`;
+      }).join('') : '<div class="hub-empty">No level unlocks listed.</div>'}</div>`;
     }
   }
 
@@ -597,16 +695,20 @@
         <div class="hub-table">${(data.redeemCodes || []).map((c) => `
           <div class="hub-row">
             <div class="grow"><strong>${esc(c.code)}</strong> · +${c.coins}¢ · +${c.xp || 0} XP · Used ${c.usedCount != null ? c.usedCount : (c.uses || 0)}/${c.maxUses}</div>
-            <button type="button" class="btn btn-ghost btn-sm" data-adm-toggle-code="${esc(c.code)}">${c.active ? 'Disable' : 'Enable'}</button>
-          </div>`).join('')}</div>`;
+            <div class="row-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-adm-toggle-code="${esc(c.code)}">${c.active ? 'Disable' : 'Enable'}</button>
+              <button type="button" class="btn btn-danger-sm" data-adm-del-code="${esc(c.code)}">Delete</button>
+            </div>
+          </div>`).join('') || '<div class="hub-empty">No redeem codes yet.</div>'}</div>`;
     } else if (tab === 'store') {
+      const protectedIds = new Set(['skin_classic', 'theme_emerald', 'frame_none', 'entrance_none', 'title_none', 'avatar_boy']);
       body.innerHTML = `
         <form id="form-adm-store" class="adm-form">
           <input id="adm-st-name" class="text-input" placeholder="Item name" required />
           <select id="adm-st-cat" class="text-input">
-            <option value="cardSkin">Card Skin</option><option value="avatar">Avatar</option>
-            <option value="frame">Frame</option><option value="lobbyTheme">Theme</option>
-            <option value="emote">Emote</option><option value="title">Title</option>
+            <option value="card_skin">Card Skin</option><option value="avatar">Avatar</option>
+            <option value="frame">Frame</option><option value="lobby_theme">Theme</option>
+            <option value="entrance_fx">Entrance FX</option><option value="emote">Emote</option><option value="title">Title</option>
           </select>
           <input id="adm-st-price" type="number" class="text-input" placeholder="Price" value="500" required />
           <input id="adm-st-desc" class="text-input" placeholder="Description" />
@@ -614,20 +716,27 @@
         </form>
         <div class="hub-table">${(data.storeItems || []).map((i) => `
           <div class="hub-row">
-            <div class="grow"><strong>${esc(i.name)}</strong> (${esc(i.category)}) · ¢${i.price}</div>
-            <span class="hub-dim">${esc(i.id)}</span>
-          </div>`).join('')}</div>`;
+            <div class="grow"><strong>${esc(i.name)}</strong> (${esc(i.category)}) · ¢${i.price} <span class="hub-dim">${esc(i.id)}</span></div>
+            <div class="row-actions">
+              ${protectedIds.has(i.id)
+                ? `<span class="hub-pill is-locked">Default</span>`
+                : `<button type="button" class="btn btn-danger-sm" data-adm-del-store="${esc(i.id)}">Delete</button>`}
+            </div>
+          </div>`).join('') || '<div class="hub-empty">No store items.</div>'}</div>`;
     } else if (tab === 'rewards') {
       body.innerHTML = `
         <form id="form-adm-reward" class="adm-form">
           <input id="adm-rw-name" class="text-input" placeholder="Reward name" required />
-          <select id="adm-rw-type" class="text-input"><option value="daily">Daily</option><option value="one_time">One-time</option></select>
+          <select id="adm-rw-type" class="text-input"><option value="daily">Daily</option><option value="onetime">One-time</option></select>
           <input id="adm-rw-coins" type="number" class="text-input" placeholder="Coins" value="50" required />
           <input id="adm-rw-xp" type="number" class="text-input" placeholder="XP" value="25" />
           <button type="submit" class="btn btn-primary btn-sm">Save Reward</button>
         </form>
         <div class="hub-table">${(data.rewards || []).map((r) => `
-          <div class="hub-row"><div class="grow"><strong>${esc(r.title || r.name)}</strong> (${esc(r.type)})</div><span class="hub-dim">+${r.coins}¢ · +${r.xp || 0} XP</span></div>`).join('')}</div>`;
+          <div class="hub-row">
+            <div class="grow"><strong>${esc(r.title || r.name)}</strong> (${esc(r.type)}) · <span class="hub-dim">+${r.coins}¢ · +${r.xp || 0} XP</span></div>
+            <button type="button" class="btn btn-danger-sm" data-adm-del-reward="${esc(r.id)}">Delete</button>
+          </div>`).join('') || '<div class="hub-empty">No rewards yet.</div>'}</div>`;
     } else if (tab === 'missions') {
       body.innerHTML = `
         <form id="form-adm-mission" class="adm-form">
@@ -639,25 +748,38 @@
           <button type="submit" class="btn btn-primary btn-sm">Add Mission</button>
         </form>
         <div class="hub-table">${(data.missions || []).map((m) => `
-          <div class="hub-row"><div class="grow"><strong>${esc(m.title || m.name)}</strong> (${esc(m.period)}) · Target: ${m.target}</div><span class="hub-dim">+${m.coins}¢ · +${m.xp || 0} XP</span></div>`).join('')}</div>`;
+          <div class="hub-row">
+            <div class="grow"><strong>${esc(m.title || m.name)}</strong> (${esc(m.period)}) · Target: ${m.target} · <span class="hub-dim">+${m.coins}¢ · +${m.xp || 0} XP</span></div>
+            <button type="button" class="btn btn-danger-sm" data-adm-del-mission="${esc(m.id)}">Delete</button>
+          </div>`).join('') || '<div class="hub-empty">No missions yet.</div>'}</div>`;
     } else if (tab === 'events') {
-      const ev = data.activeEvent;
+      const events = data.events || [];
       body.innerHTML = `
-        <div class="event-banner">${ev && ev.active ? `Active: <strong>${esc(ev.name)}</strong> (${ev.xpMultiplier}x XP, ${ev.coinMultiplier}x Coins)` : 'No special event running.'}</div>
         <form id="form-adm-event" class="adm-form">
           <input id="adm-ev-name" class="text-input" placeholder="Event name" value="Weekend Double XP" required />
           <input id="adm-ev-xp" type="number" step="0.5" class="text-input" placeholder="XP Mult" value="2" required />
           <input id="adm-ev-coin" type="number" step="0.5" class="text-input" placeholder="Coin Mult" value="2" required />
           <button type="submit" class="btn btn-primary btn-sm">Start Event</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-adm-end-event">End Event</button>
-        </form>`;
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-adm-end-event">End All</button>
+        </form>
+        <div class="hub-table">${events.length ? events.map((ev) => `
+          <div class="hub-row">
+            <div class="grow"><strong>${esc(ev.title || ev.name)}</strong> · ${ev.xpMult || ev.xpMultiplier || 1}x XP · ${ev.coinMult || ev.coinMultiplier || 1}x Coins · <span class="hub-pill ${ev.active ? 'is-win' : 'is-locked'}">${ev.active ? 'Active' : 'Ended'}</span></div>
+            <div class="row-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-adm-toggle-event="${esc(ev.id)}">${ev.active ? 'End' : 'Start'}</button>
+              <button type="button" class="btn btn-danger-sm" data-adm-del-event="${esc(ev.id)}">Delete</button>
+            </div>
+          </div>`).join('') : '<div class="hub-empty">No special events created yet.</div>'}</div>`;
     } else if (tab === 'announce') {
+      const anns = data.announcements || [];
       body.innerHTML = `
         <form id="form-adm-announce" class="adm-form">
-          <input id="adm-ann-msg" class="text-input" placeholder="Broadcast global message to all players..." maxlength="200" required />
+          <input id="adm-ann-msg" class="text-input" placeholder="Broadcast global message to all players..." maxlength="180" required />
           <button type="submit" class="btn btn-primary btn-sm">Send Broadcast</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-adm-clear-ann">Clear</button>
-        </form>`;
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-adm-clear-ann">Clear All</button>
+        </form>
+        <div class="hub-table">${anns.length ? anns.map((a) => `
+          <div class="hub-row"><div class="grow">${esc(a.text || a.message)}</div><span class="hub-dim">${esc(a.by || 'admin')}</span></div>`).join('') : '<div class="hub-empty">No announcements sent.</div>'}</div>`;
     } else if (tab === 'flags') {
       const reps = data.reports || [];
       const susp = data.suspicious || [];
@@ -920,8 +1042,11 @@
       sendFn({ type: 'auth_logout' });
       state.token = null;
       state.profile = null;
+      state.isGuest = false;
       localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(GUEST_KEY);
       updateAccountHUD();
+      openModal('modal-auth');
       toastFn('Logged out.', 'info');
     });
 
@@ -980,6 +1105,18 @@
       if (admSt) return sendFn({ type: 'admin_set_status', targetId: admSt.getAttribute('data-adm-uid'), status: admSt.getAttribute('data-adm-status') });
       const admCode = e.target.closest('[data-adm-toggle-code]');
       if (admCode) return sendFn({ type: 'admin_toggle_code', code: admCode.getAttribute('data-adm-toggle-code') });
+      const admDelCode = e.target.closest('[data-adm-del-code]');
+      if (admDelCode) return sendFn({ type: 'admin_delete_code', code: admDelCode.getAttribute('data-adm-del-code') });
+      const admDelStore = e.target.closest('[data-adm-del-store]');
+      if (admDelStore) return sendFn({ type: 'admin_delete_store_item', itemId: admDelStore.getAttribute('data-adm-del-store') });
+      const admDelReward = e.target.closest('[data-adm-del-reward]');
+      if (admDelReward) return sendFn({ type: 'admin_delete_reward', rewardId: admDelReward.getAttribute('data-adm-del-reward') });
+      const admDelMission = e.target.closest('[data-adm-del-mission]');
+      if (admDelMission) return sendFn({ type: 'admin_delete_mission', missionId: admDelMission.getAttribute('data-adm-del-mission') });
+      const admToggleEv = e.target.closest('[data-adm-toggle-event]');
+      if (admToggleEv) return sendFn({ type: 'admin_save_event', toggleId: admToggleEv.getAttribute('data-adm-toggle-event') });
+      const admDelEv = e.target.closest('[data-adm-del-event]');
+      if (admDelEv) return sendFn({ type: 'admin_delete_event', eventId: admDelEv.getAttribute('data-adm-del-event') });
       const admRes = e.target.closest('[data-adm-resolve]');
       if (admRes) return sendFn({ type: 'admin_resolve_report', reportId: admRes.getAttribute('data-adm-resolve') });
       if (e.target.id === 'btn-adm-end-event') return sendFn({ type: 'admin_save_event', active: false });
@@ -1037,10 +1174,11 @@
         e.preventDefault();
         sendFn({
           type: 'admin_adjust_coins',
-          target: $('adm-coin-target').value.trim(),
+          targetId: $('adm-coin-target').value.trim(),
           amount: Number($('adm-coin-amount').value),
           reason: $('adm-coin-reason').value.trim()
         });
+        e.target.reset();
       } else if (e.target.id === 'form-adm-code') {
         e.preventDefault();
         sendFn({
@@ -1050,52 +1188,51 @@
           xp: Number($('adm-code-xp').value || 0),
           maxUses: Number($('adm-code-max').value)
         });
+        e.target.reset();
       } else if (e.target.id === 'form-adm-store') {
         e.preventDefault();
         sendFn({
           type: 'admin_save_store_item',
-          item: {
-            name: $('adm-st-name').value.trim(),
-            category: $('adm-st-cat').value,
-            price: Number($('adm-st-price').value),
-            desc: $('adm-st-desc').value.trim()
-          }
+          name: $('adm-st-name').value.trim(),
+          category: $('adm-st-cat').value,
+          price: Number($('adm-st-price').value),
+          desc: $('adm-st-desc').value.trim()
         });
+        e.target.reset();
       } else if (e.target.id === 'form-adm-reward') {
         e.preventDefault();
         sendFn({
           type: 'admin_save_reward',
-          reward: {
-            name: $('adm-rw-name').value.trim(),
-            type: $('adm-rw-type').value,
-            coins: Number($('adm-rw-coins').value),
-            xp: Number($('adm-rw-xp').value || 0)
-          }
+          title: $('adm-rw-name').value.trim(),
+          rewardType: $('adm-rw-type').value,
+          coins: Number($('adm-rw-coins').value),
+          xp: Number($('adm-rw-xp').value || 0)
         });
+        e.target.reset();
       } else if (e.target.id === 'form-adm-mission') {
         e.preventDefault();
         sendFn({
           type: 'admin_save_mission',
-          mission: {
-            name: $('adm-ms-name').value.trim(),
-            period: $('adm-ms-period').value,
-            target: Number($('adm-ms-target').value),
-            coins: Number($('adm-ms-coins').value),
-            xp: Number($('adm-ms-xp').value || 0)
-          }
+          title: $('adm-ms-name').value.trim(),
+          period: $('adm-ms-period').value,
+          target: Number($('adm-ms-target').value),
+          coins: Number($('adm-ms-coins').value),
+          xp: Number($('adm-ms-xp').value || 0)
         });
+        e.target.reset();
       } else if (e.target.id === 'form-adm-event') {
         e.preventDefault();
         sendFn({
           type: 'admin_save_event',
           active: true,
-          name: $('adm-ev-name').value.trim(),
-          xpMultiplier: Number($('adm-ev-xp').value || 2),
-          coinMultiplier: Number($('adm-ev-coin').value || 2)
+          title: $('adm-ev-name').value.trim(),
+          xpMult: Number($('adm-ev-xp').value || 2),
+          coinMult: Number($('adm-ev-coin').value || 2)
         });
       } else if (e.target.id === 'form-adm-announce') {
         e.preventDefault();
-        sendFn({ type: 'admin_announce', message: $('adm-ann-msg').value.trim() });
+        sendFn({ type: 'admin_announce', text: $('adm-ann-msg').value.trim() });
+        e.target.reset();
       }
     });
 
@@ -1122,12 +1259,17 @@
     state.isGuest = localStorage.getItem(GUEST_KEY) === '1';
     bindEvents();
     updateAccountHUD();
+    // Mandatory Login / Sign Up / Guest gate immediately on first visit
+    if (!state.token && !state.isGuest) {
+      authModalShownOnce = true;
+      openModal('modal-auth');
+    }
   }
 
   function onConnected() {
     if (state.token) {
       sendFn({ type: 'auth_restore', token: state.token });
-    } else if (!state.isGuest && !authModalShownOnce) {
+    } else if (!state.isGuest) {
       authModalShownOnce = true;
       openModal('modal-auth');
     }
@@ -1140,6 +1282,8 @@
     handleServerMessage,
     getProfile: () => state.profile,
     isSignedIn: () => Boolean(state.profile),
+    isGuest: () => Boolean(state.isGuest),
+    hasEntered,
     formatNameHTML,
     openAuthModal: () => openModal('modal-auth')
   };

@@ -154,22 +154,46 @@ class GameDB {
       const seedPass = process.env.ADMIN_SEED_PASS || '12345';
       const user = this.buildNewUser('NaahNotMeDude', seedPass, 'admin');
       user.coins = 5000;
-      user.inventory.push('frame_gold_lv20', 'skin_royal_gold', 'theme_midnight');
       this.data.users[user.id] = user;
       this.data.usernameIndex[adminKey] = user.id;
       this.logTransaction(user, 5000, 'seed', 'Initial admin grant', 'system');
       this.saveNow();
     } else {
-      this.data.users[adminId].role = 'admin';
-      this.data.users[adminId].status = 'active';
-      this.saveNow();
+      const adminUser = this.data.users[adminId];
+      adminUser.role = 'admin';
+      adminUser.status = 'active';
+      // Clean up legacy unearned seeded items if never purchased and below unlock level
+      const legacySeeded = ['frame_gold_lv20', 'skin_royal_gold', 'theme_midnight', 'title_legend_lv50'];
+      const adminLevel = computeLevelFromTotalXp(adminUser.totalXp).level;
+      const boughtReasons = new Set(
+        (this.data.transactions || [])
+          .filter((t) => t.userId === adminUser.id && t.reason === 'store_buy')
+          .map((t) => String(t.note || '').toLowerCase())
+      );
+      let cleaned = false;
+      for (const itemId of legacySeeded) {
+        if (!adminUser.inventory.includes(itemId)) continue;
+        const item = this.data.storeItems.find((i) => i.id === itemId);
+        if (!item) continue;
+        const wasBought = boughtReasons.has(`bought ${item.name.toLowerCase()}`);
+        const levelUnlocked = item.unlockLevel && adminLevel >= item.unlockLevel;
+        if (!wasBought && !levelUnlocked && !item.free) {
+          adminUser.inventory = adminUser.inventory.filter((id) => id !== itemId);
+          if (adminUser.equipped.frame === itemId) adminUser.equipped.frame = 'frame_none';
+          if (adminUser.equipped.cardSkin === itemId) adminUser.equipped.cardSkin = 'skin_classic';
+          if (adminUser.equipped.lobbyTheme === itemId) adminUser.equipped.lobbyTheme = 'theme_emerald';
+          if (adminUser.equipped.title === itemId) adminUser.equipped.title = 'title_none';
+          cleaned = true;
+        }
+      }
+      if (cleaned) this.saveNow();
     }
   }
 
   buildNewUser(username, password, role = 'user') {
     const starterAvatar = FREE_AVATARS[Math.floor(Math.random() * FREE_AVATARS.length)].id;
     const starterAvatarItem = `avatar_${starterAvatar}`;
-    const freeIds = this.data.storeItems.filter((i) => i.free || i.price === 0).map((i) => i.id);
+    const freeIds = this.data.storeItems.filter((i) => i.free === true).map((i) => i.id);
     const now = Date.now();
     return {
       id: makeShortId('U'),
@@ -437,6 +461,7 @@ class GameDB {
       missions,
       events: this.getActiveEventMultipliers().active,
       announcements: (this.data.announcements || []).slice(0, 5),
+      levelUnlocks: LEVEL_UNLOCKS,
       blocked: (user.blocked || []).slice(),
       recentlyPlayed: (user.recentlyPlayed || []).slice(0, 15)
     };
@@ -528,11 +553,21 @@ class GameDB {
     return { ok: true, item };
   }
 
+  findUserByIdOrName(query) {
+    const q = String(query || '').trim();
+    if (!q) return null;
+    if (this.data.users[q]) return this.data.users[q];
+    const uid = this.data.usernameIndex[q.toLowerCase()];
+    return uid ? this.data.users[uid] || null : null;
+  }
+
   equipItem(user, itemId) {
-    const item = this.data.storeItems.find((i) => i.id === itemId);
+    const item = this.data.storeItems.find((i) => i.id === itemId && i.active !== false);
     if (!item) return { error: 'Item not found.' };
-    if (!user.inventory.includes(item.id) && !item.free && item.price > 0) {
-      return { error: 'Purchase or unlock this item first.' };
+    const isFree = Boolean(item.free);
+    const owns = user.inventory.includes(item.id);
+    if (!owns && !isFree) {
+      return { error: item.unlockLevel ? `Reach Level ${item.unlockLevel} or purchase this item first.` : 'Purchase this item first.' };
     }
     const slotMap = {
       avatar: 'avatar',

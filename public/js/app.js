@@ -135,6 +135,11 @@
             inputName.readOnly = true;
           } else {
             inputName.readOnly = false;
+            if (!window.UnoAccount.isGuest()) {
+              inputName.value = '';
+            } else if (!inputName.value || inputName.value.trim().toLowerCase() === 'naahnotmedude') {
+              inputName.value = `Guest${Math.floor(100 + Math.random() * 900)}`;
+            }
           }
         }
       });
@@ -355,6 +360,11 @@
     });
 
     $('btn-create-room').addEventListener('click', () => {
+      if (window.UnoAccount && !window.UnoAccount.hasEntered()) {
+        window.UnoAccount.openAuthModal();
+        showToast('Please log in, sign up, or continue as Guest first.', true);
+        return;
+      }
       sound.unlock();
       sound.playClick();
       network.send({
@@ -371,6 +381,11 @@
 
     $('form-join-code').addEventListener('submit', (e) => {
       e.preventDefault();
+      if (window.UnoAccount && !window.UnoAccount.hasEntered()) {
+        window.UnoAccount.openAuthModal();
+        showToast('Please log in, sign up, or continue as Guest first.', true);
+        return;
+      }
       sound.unlock();
       const code = inputRoomCode.value.trim().toUpperCase();
       if (code.length < 4) {

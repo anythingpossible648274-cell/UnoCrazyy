@@ -45,8 +45,42 @@
 
     <!-- ==================== VIEW 1: HOME LOUNGE ==================== -->
     <main id="view-home" class="view is-active">
-      <!-- Creator Attribution Badge (Top-Left) -->
-      <a class="creator-badge" href="https://www.instagram.com/NaahNotMeDude" target="_blank" rel="noopener noreferrer" aria-label="Creator @NaahNotMeDude on Instagram">
+      <!-- Top Bar: Profile (Left) + Frameless Hub Pills (Right, beside Settings/Mute/Rules) -->
+      <header class="home-header" id="home-header">
+        <div class="home-profile-corner" id="home-profile-corner">
+          <button type="button" class="acct-profile-chip" id="btn-open-profile" title="View Profile, Avatars, Cards, Themes & Missions">
+            <span class="acct-avatar-wrap" id="acct-avatar-wrap"></span>
+            <span class="acct-meta">
+              <span class="acct-name-row">
+                <span class="acct-name" id="acct-display-name">Guest</span>
+                <span class="acct-title-tag hidden" id="acct-title-tag"></span>
+              </span>
+              <span class="acct-lvl-row">
+                <span id="acct-level-label">Guest Mode</span>
+                <span class="acct-xp-track hidden" id="acct-xp-track"><span class="acct-xp-fill" id="acct-xp-fill"></span></span>
+              </span>
+            </span>
+          </button>
+
+          <div class="acct-coins-pill" id="acct-coins-pill" title="Virtual Coins (non-cashable)">
+            <span class="coin-dot">¢</span>
+            <span id="acct-coins-value">0</span>
+          </div>
+        </div>
+
+        <nav class="home-frameless-nav" aria-label="Account hubs">
+          <button type="button" class="acct-btn" id="btn-open-store" title="CRAZYY STORE">Store</button>
+          <button type="button" class="acct-btn" id="btn-open-inventory" title="Inventory">Inv</button>
+          <button type="button" class="acct-btn" id="btn-open-rewards" title="Rewards & Redeem Codes">Rewards</button>
+          <button type="button" class="acct-btn" id="btn-open-friends" title="Friends & Social">Friends<span class="acct-badge hidden" id="friends-req-badge">0</span></button>
+          <button type="button" class="acct-btn" id="btn-open-leaderboard" title="Leaderboards">Top</button>
+          <button type="button" class="acct-btn acct-btn-admin hidden" id="btn-open-admin" title="Admin Panel">Admin</button>
+          <button type="button" class="acct-btn acct-btn-auth" id="btn-open-auth" title="Account / Logout">Acct</button>
+        </nav>
+      </header>
+
+      <!-- Creator Attribution Badge (Bottom-Left) -->
+      <a class="creator-badge is-bottom-left" href="https://www.instagram.com/NaahNotMeDude" target="_blank" rel="noopener noreferrer" aria-label="Creator @NaahNotMeDude on Instagram">
         <span class="creator-label">Creator</span>
         <span class="creator-handle-row">
           <svg class="insta-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -66,38 +100,6 @@
           <span class="creator-handle">@NaahNotMeDude</span>
         </span>
       </a>
-
-      <!-- Account & Economy Hub Strip -->
-      <div class="account-bar glass-walnut" id="home-account-bar">
-        <button type="button" class="acct-profile-chip" id="btn-open-profile" title="View Account Stats & Match History">
-          <span class="acct-avatar-wrap" id="acct-avatar-wrap"></span>
-          <span class="acct-meta">
-            <span class="acct-name-row">
-              <span class="acct-name" id="acct-display-name">Guest</span>
-              <span class="acct-title-tag hidden" id="acct-title-tag"></span>
-            </span>
-            <span class="acct-lvl-row">
-              <span id="acct-level-label">Guest Mode</span>
-              <span class="acct-xp-track hidden" id="acct-xp-track"><span class="acct-xp-fill" id="acct-xp-fill"></span></span>
-            </span>
-          </span>
-        </button>
-
-        <div class="acct-coins-pill" id="acct-coins-pill" title="Virtual Coins (non-cashable)">
-          <span class="coin-dot">¢</span>
-          <span id="acct-coins-value">0</span>
-        </div>
-
-        <nav class="acct-nav" aria-label="Account hubs">
-          <button type="button" class="acct-btn" id="btn-open-store" title="CRAZYY STORE">Store</button>
-          <button type="button" class="acct-btn" id="btn-open-inventory" title="Inventory">Inv</button>
-          <button type="button" class="acct-btn" id="btn-open-rewards" title="Rewards & Redeem Codes">Rewards</button>
-          <button type="button" class="acct-btn" id="btn-open-friends" title="Friends & Social">Friends<span class="acct-badge hidden" id="friends-req-badge">0</span></button>
-          <button type="button" class="acct-btn" id="btn-open-leaderboard" title="Leaderboards">Top</button>
-          <button type="button" class="acct-btn acct-btn-admin hidden" id="btn-open-admin" title="Admin Panel">Admin</button>
-          <button type="button" class="acct-btn acct-btn-auth" id="btn-open-auth" title="Sign In or Switch Account">Login</button>
-        </nav>
-      </div>
 
       <div class="home-layout">
         <section class="home-hero">
@@ -665,7 +667,7 @@
             <span class="peek-kicker">UNO ROYALE ACCOUNT</span>
             <h2>Sign In or Play Guest</h2>
           </div>
-          <button type="button" class="icon-btn" data-close-hub="modal-auth" aria-label="Close">
+          <button type="button" class="icon-btn hidden" id="btn-close-auth" data-close-hub="modal-auth" aria-label="Close">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
@@ -812,11 +814,17 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-        <div class="hub-tabs" id="profile-tabs">
+        <div class="hub-tabs hub-tabs-scroll" id="profile-tabs">
           <button type="button" class="hub-tab is-active" data-prof-tab="overview">Stats</button>
-          <button type="button" class="hub-tab" data-prof-tab="history">Match History</button>
+          <button type="button" class="hub-tab" data-prof-tab="avatar">Avatars</button>
+          <button type="button" class="hub-tab" data-prof-tab="frame">Frames</button>
+          <button type="button" class="hub-tab" data-prof-tab="card_skin">Cards</button>
+          <button type="button" class="hub-tab" data-prof-tab="lobby_theme">Themes</button>
+          <button type="button" class="hub-tab" data-prof-tab="extras">Emotes &amp; Titles</button>
+          <button type="button" class="hub-tab" data-prof-tab="missions">Missions</button>
+          <button type="button" class="hub-tab" data-prof-tab="history">History</button>
           <button type="button" class="hub-tab" data-prof-tab="ledger">Coin Log</button>
-          <button type="button" class="hub-tab" data-prof-tab="unlocks">Level Unlocks</button>
+          <button type="button" class="hub-tab" data-prof-tab="unlocks">Unlocks</button>
         </div>
         <div class="hub-scroll-body" id="profile-tab-body"></div>
       </div>
