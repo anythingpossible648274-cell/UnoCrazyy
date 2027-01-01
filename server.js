@@ -16,7 +16,7 @@ const HOST =
     : '127.0.0.1');
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const db = new GameDB();
@@ -228,10 +228,33 @@ function createRoomInstance(hostName, hostAvatar, isPublic = true, hostExtraMeta
       const participants = evt.players || [];
 
       for (const p of participants) {
-        if (!p.accountId) continue;
         const won = isTeam
           ? Boolean(winningTeam && p.team === winningTeam)
           : p.finishedRank === 1 || p.id === summary.winnerId;
+        if (!p.accountId) {
+          // Session-only reward for guest players (never saved to DB / leaderboards)
+          if (!p.isBot) {
+            const rSocks = roomSockets.get(room.code);
+            if (rSocks) {
+              for (const gws of rSocks) {
+                const gm = socketsByClient.get(gws);
+                if (gm && gm.playerId === p.id && gm.isGuest && gm.guestProfile) {
+                  const gp = gm.guestProfile;
+                  const cGain = won ? 35 : 10;
+                  const xGain = won ? 50 : 20;
+                  gp.coins += cGain;
+                  gp.totalXp += xGain;
+                  gp.stats.matchesPlayed = (gp.stats.matchesPlayed || 0) + 1;
+                  if (won) gp.stats.wins = (gp.stats.wins || 0) + 1;
+                  else gp.stats.losses = (gp.stats.losses || 0) + 1;
+                  safeSend(gws, { type: 'match_rewards', reward: { coins: cGain, xp: xGain } });
+                  safeSend(gws, { type: 'account_update', profile: gp });
+                }
+              }
+            }
+          }
+          continue;
+        }
         const opponentSummaries = participants
           .filter((op) => op.id !== p.id && op.accountId)
           .map((op) => ({ userId: op.accountId, username: op.name }));
@@ -333,6 +356,55 @@ app.get('/api/admin/backup', (req, res) => {
   res.send(JSON.stringify(snapshot, null, 2));
 });
 
+app.post('/api/admin/restore', (req, res) => {
+  const token = req.query.token || (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const user = token ? db.getUserBySession(String(token)) : null;
+  if (!user || user.role !== 'admin') {
+    res.status(403).json({ error: 'Admin authentication required.' });
+    return;
+  }
+  const snap = req.body;
+  if (!snap || typeof snap !== 'object' || !snap.users || typeof snap.users !== 'object') {
+    res.status(400).json({ error: 'Invalid backup JSON file.' });
+    return;
+  }
+  let restoredUsers = 0;
+  for (const [uid, backupUser] of Object.entries(snap.users)) {
+    if (!backupUser || !backupUser.username) continue;
+    const unameKey = String(backupUser.username).toLowerCase();
+    const existingId = db.data.usernameIndex[unameKey];
+    const existing = existingId ? db.data.users[existingId] : null;
+    if (existing) {
+      // Preserve live passwordHash and role protection while restoring progress
+      existing.coins = Number(backupUser.coins) || existing.coins;
+      existing.totalXp = Number(backupUser.totalXp) || existing.totalXp;
+      existing.trophies = Number(backupUser.trophies) || existing.trophies;
+      if (backupUser.equipped) existing.equipped = { ...existing.equipped, ...backupUser.equipped };
+      if (Array.isArray(backupUser.inventory)) existing.inventory = Array.from(new Set(backupUser.inventory));
+      if (backupUser.stats) existing.stats = { ...existing.stats, ...backupUser.stats };
+      if (Array.isArray(backupUser.matchHistory)) existing.matchHistory = backupUser.matchHistory;
+      if (backupUser.claimedRewards) existing.claimedRewards = backupUser.claimedRewards;
+      if (backupUser.claimedMissions) existing.claimedMissions = backupUser.claimedMissions;
+      if (Array.isArray(backupUser.friends)) existing.friends = backupUser.friends;
+      restoredUsers++;
+    } else if (backupUser.passwordHash) {
+      db.data.users[uid] = backupUser;
+      db.data.usernameIndex[unameKey] = uid;
+      restoredUsers++;
+    }
+  }
+  if (Array.isArray(snap.storeItems) && snap.storeItems.length) db.data.storeItems = snap.storeItems;
+  if (Array.isArray(snap.rewards) && snap.rewards.length) db.data.rewards = snap.rewards;
+  if (Array.isArray(snap.missions) && snap.missions.length) db.data.missions = snap.missions;
+  if (snap.redeemCodes && typeof snap.redeemCodes === 'object') db.data.redeemCodes = snap.redeemCodes;
+  if (snap.meta && typeof snap.meta === 'object') db.data.meta = { ...db.data.meta, ...snap.meta };
+  db.logAdminAudit(user.username, 'restore_backup', `${restoredUsers} users`, 'Restored from JSON backup');
+  db.saveNow();
+  broadcastGlobal({ type: 'store_catalog', store: db.getStoreCatalog() });
+  for (const uid of getOnlineUserIds()) pushAccountUpdate(uid);
+  res.json({ ok: true, restoredUsers });
+});
+
 // SPA fallback
 app.use((req, res, next) => {
   if (req.method === 'GET' && !req.path.startsWith('/api/')) {
@@ -353,7 +425,8 @@ wss.on('connection', (ws) => {
     token: null,
     userId: null,
     sessionToken: null,
-    isGuest: false
+    isGuest: false,
+    guestProfile: null
   });
   safeSend(ws, { type: 'rooms', rooms: getOpenRoomsList() });
 
@@ -428,11 +501,21 @@ wss.on('connection', (ws) => {
           meta.sessionToken = null;
           break;
         }
-        const hostName = authUser ? authUser.username : msg.name;
-        const hostAvatar = authUser ? db.getAvatarKeyForUser(authUser) : msg.avatar;
+        const guestRawName = String(msg.name || (meta.guestProfile && meta.guestProfile.username) || '').trim();
+        if (!authUser) {
+          const check = hostName.replace(/[^\w\-]/g, '').toLowerCase();
+          if (check && db.data.usernameIndex[check]) {
+            safeSend(ws, { type: 'error', message: `"${hostName}" belongs to a registered account — pick another guest name!` });
+            break;
+          }
+          if (!hostName) hostName = `Player${Math.floor(1 + Math.random() * 100)}`;
+        }
+        const hostAvatar = authUser
+          ? db.getAvatarKeyForUser(authUser)
+          : (meta.guestProfile ? db.getAvatarKeyForUser(meta.guestProfile) : msg.avatar);
         const extraMeta = authUser
           ? { accountId: authUser.id, cosmetics: db.getCosmeticsForUser(authUser) }
-          : null;
+          : (meta.guestProfile ? { accountId: null, cosmetics: meta.guestProfile.cosmetics } : null);
         const room = createRoomInstance(hostName, hostAvatar, msg.isPublic !== false, extraMeta);
         const host = room.players[0];
 
@@ -493,11 +576,22 @@ wss.on('connection', (ws) => {
           meta.sessionToken = null;
           break;
         }
-        const joinName = authUser ? authUser.username : msg.name;
-        const joinAvatar = authUser ? db.getAvatarKeyForUser(authUser) : msg.avatar;
+        let joinName = authUser ? authUser.username : String(msg.name || (meta.guestProfile && meta.guestProfile.username) || '').trim();
+        if (!authUser) {
+          const check = joinName.replace(/[^\w\-]/g, '').toLowerCase();
+          if (check && db.data.usernameIndex[check]) {
+            safeSend(ws, { type: 'error', message: `"${joinName}" belongs to a registered account — pick another guest name!` });
+            break;
+          }
+          if (!joinName) joinName = `Player${Math.floor(1 + Math.random() * 100)}`;
+          if (meta.guestProfile) meta.guestProfile.username = joinName;
+        }
+        const joinAvatar = authUser
+          ? db.getAvatarKeyForUser(authUser)
+          : (meta.guestProfile ? db.getAvatarKeyForUser(meta.guestProfile) : msg.avatar);
         const extraMeta = authUser
           ? { accountId: authUser.id, cosmetics: db.getCosmeticsForUser(authUser) }
-          : null;
+          : (meta.guestProfile ? { accountId: null, cosmetics: meta.guestProfile.cosmetics } : null);
         const res = room.addPlayer(joinName, joinAvatar, false, extraMeta);
         if (res.error) {
           safeSend(ws, { type: 'error', message: res.error });

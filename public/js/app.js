@@ -132,13 +132,13 @@
         onAuthChange: (profile) => {
           if (profile && profile.username) {
             inputName.value = profile.username;
-            inputName.readOnly = true;
+            inputName.readOnly = !profile.isGuest;
           } else {
             inputName.readOnly = false;
             if (!window.UnoAccount.isGuest()) {
               inputName.value = '';
             } else if (!inputName.value || inputName.value.trim().toLowerCase() === 'naahnotmedude') {
-              inputName.value = `Guest${Math.floor(100 + Math.random() * 900)}`;
+              inputName.value = `Player${Math.floor(1 + Math.random() * 100)}`;
             }
           }
         }
@@ -1244,8 +1244,9 @@
           (!isLiar || (room.liar && room.liar.subPhase === 'play')) &&
           room.currentPlayerId === p.id;
         const canSeeHand = Boolean(isTeam && p.isTeammate && Array.isArray(p.teammateHand) && !isFinished);
+        const oppSkin = escapeHtml((p.cosmetics && p.cosmetics.cardSkinClass) || '');
         const miniCount = isFinished ? 0 : Math.min(p.cardCount, 5);
-        const miniCards = Array.from({ length: miniCount }, () => `<span class="opp-mini-card"></span>`).join('');
+        const miniCards = Array.from({ length: miniCount }, () => `<span class="opp-mini-card ${oppSkin}"></span>`).join('');
         const rankLabel = isFinished ? `#${p.finishedRank}` : '';
         const vip = isVipName(p.name);
         const teamCls = isTeam && p.team ? `is-team-${p.team.toLowerCase()}` : '';
@@ -1396,6 +1397,8 @@
     if (you) {
       const vip = isVipName(you.name);
       $('self-avatar-wrap').style.setProperty('--seat-color', you.accent);
+      const selfFrame = (you.cosmetics && you.cosmetics.frameClass) || '';
+      $('self-avatar').className = `seat-avatar ${selfFrame}`;
       $('self-avatar').innerHTML = window.UnoCards.renderAvatarSVG(you.avatar);
       $('self-name').classList.toggle('is-vip-name', vip);
       $('self-name').innerHTML = renderPlayerNameHTML(you.name);

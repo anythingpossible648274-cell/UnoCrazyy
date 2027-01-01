@@ -6,6 +6,49 @@
  */
 
 const { makeShortId } = require('./db');
+const { FREE_AVATARS, LEVEL_UNLOCKS, computeLevelFromTotalXp } = require('./progression');
+
+function sanitizeGuestName(raw) {
+  return String(raw || '').trim().replace(/[^\w\-]/g, '').slice(0, 18);
+}
+
+function buildGuestProfile(username, db) {
+  const starterAvatar = FREE_AVATARS[Math.floor(Math.random() * FREE_AVATARS.length)].id;
+  const starterAvatarItem = `avatar_${starterAvatar}`;
+  const freeIds = (db.data.storeItems || []).filter((i) => i.free === true).map((i) => i.id);
+  const lvlInfo = computeLevelFromTotalXp(0);
+  const profile = {
+    id: `GUEST_${Math.floor(1000 + Math.random() * 8999)}`,
+    username,
+    role: 'guest',
+    isGuest: true,
+    coins: 100,
+    totalXp: 0,
+    trophies: 0,
+    ...lvlInfo,
+    equipped: {
+      avatar: starterAvatarItem,
+      frame: 'frame_none',
+      cardSkin: 'skin_classic',
+      lobbyTheme: 'theme_emerald',
+      entranceFx: 'entrance_none',
+      title: 'title_none'
+    },
+    inventory: Array.from(new Set([...freeIds, starterAvatarItem])),
+    stats: {
+      matchesPlayed: 0, wins: 0, losses: 0, currentStreak: 0, bestStreak: 0,
+      classicWins: 0, flipWins: 0, liarWins: 0, teamWins: 0,
+      dailyMatches: 0, dailyWins: 0, weeklyMatches: 0, weeklyWins: 0
+    },
+    matchHistory: [],
+    transactions: [],
+    rewards: [],
+    missions: [],
+    levelUnlocks: LEVEL_UNLOCKS
+  };
+  profile.cosmetics = db.getCosmeticsForUser(profile);
+  return profile;
+}
 
 function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUserIds, sendToUser, broadcastGlobal, broadcastFriendsForUser, pushAccountUpdate, syncUserCosmeticsInRooms }) {
   const getAuthUser = () => (meta.userId ? db.data.users[meta.userId] : null);
@@ -99,17 +142,57 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
     }
 
     case 'auth_guest': {
+      let guestName = sanitizeGuestName(msg.username);
+      if (!guestName) {
+        // Generate random Player1..Player100 avoiding registered usernames
+        for (let i = 0; i < 30; i++) {
+          const candidate = `Player${Math.floor(1 + Math.random() * 100)}`;
+          if (!db.data.usernameIndex[candidate.toLowerCase()]) {
+            guestName = candidate;
+            break;
+          }
+        }
+        if (!guestName) guestName = `Player${Math.floor(101 + Math.random() * 899)}`;
+      }
+      if (guestName.length < 3) {
+        safeSend(ws, { type: 'auth_error', form: 'guest', message: 'Username must be at least 3 characters.' });
+        return true;
+      }
+      // Strictly block impersonating ANY registered account (including admin NaahNotMeDude)
+      if (db.data.usernameIndex[guestName.toLowerCase()]) {
+        safeSend(ws, { type: 'auth_error', form: 'guest', message: `"${guestName}" already exists — try another username!` });
+        return true;
+      }
+
       meta.userId = null;
       meta.sessionToken = null;
       meta.isGuest = true;
-      const guestName = `Guest${Math.floor(100 + Math.random() * 899)}`;
+      meta.guestProfile = buildGuestProfile(guestName, db);
       safeSend(ws, {
-        type: 'auth_ok',
+        type: 'auth_guest_ok',
         token: null,
         isGuest: true,
         guestName,
+        profile: meta.guestProfile,
         store: db.getStoreCatalog()
       });
+      return true;
+    }
+
+    case 'guest_set_name': {
+      if (!meta.isGuest || !meta.guestProfile) return true;
+      const next = sanitizeGuestName(msg.username);
+      if (next.length < 3) {
+        safeSend(ws, { type: 'error', message: 'Username must be at least 3 characters.' });
+        return true;
+      }
+      if (db.data.usernameIndex[next.toLowerCase()]) {
+        safeSend(ws, { type: 'error', message: `"${next}" already exists — try another username!` });
+        return true;
+      }
+      meta.guestProfile.username = next;
+      safeSend(ws, { type: 'account_update', profile: meta.guestProfile });
+      safeSend(ws, { type: 'toast', text: `Guest name set to ${next}` });
       return true;
     }
 
@@ -119,6 +202,7 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
       meta.userId = null;
       meta.sessionToken = null;
       meta.isGuest = false;
+      meta.guestProfile = null;
       safeSend(ws, { type: 'auth_cleared' });
       if (prevUser) {
         for (const fid of prevUser.friends || []) broadcastFriendsForUser(fid);
@@ -128,6 +212,14 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
 
     // ==================== PROFILE, STORE & INVENTORY ====================
     case 'get_profile': {
+      if (meta.isGuest && meta.guestProfile) {
+        safeSend(ws, {
+          type: 'account_update',
+          profile: meta.guestProfile,
+          store: db.getStoreCatalog()
+        });
+        return true;
+      }
       const user = requireAuth();
       if (!user) return true;
       safeSend(ws, {
@@ -144,6 +236,32 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
     }
 
     case 'buy_item': {
+      // Guest session-only purchase (not saved to DB)
+      if (meta.isGuest && meta.guestProfile) {
+        const gp = meta.guestProfile;
+        const item = db.data.storeItems.find((i) => i.id === msg.itemId && i.active !== false);
+        if (!item) {
+          safeSend(ws, { type: 'error', message: 'Item not found.' });
+          return true;
+        }
+        if (gp.inventory.includes(item.id) || item.free) {
+          safeSend(ws, { type: 'error', message: 'You already own this item.' });
+          return true;
+        }
+        if (item.unlockLevel && gp.level < item.unlockLevel) {
+          safeSend(ws, { type: 'error', message: `Reach Level ${item.unlockLevel} to unlock this item.` });
+          return true;
+        }
+        if (gp.coins < item.price) {
+          safeSend(ws, { type: 'error', message: `Not enough coins (need ¢${item.price}).` });
+          return true;
+        }
+        gp.coins -= item.price;
+        gp.inventory.push(item.id);
+        safeSend(ws, { type: 'toast', text: `Equipped-ready (Guest session): ${item.name}!` });
+        safeSend(ws, { type: 'account_update', profile: gp });
+        return true;
+      }
       const user = requireAuth();
       if (!user) return true;
       const res = db.buyItem(user, msg.itemId);
@@ -160,6 +278,34 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
     }
 
     case 'equip_item': {
+      if (meta.isGuest && meta.guestProfile) {
+        const gp = meta.guestProfile;
+        const item = db.data.storeItems.find((i) => i.id === msg.itemId && i.active !== false);
+        if (!item) {
+          safeSend(ws, { type: 'error', message: 'Item not found.' });
+          return true;
+        }
+        if (!gp.inventory.includes(item.id) && !item.free) {
+          safeSend(ws, { type: 'error', message: 'Purchase or unlock this item first.' });
+          return true;
+        }
+        const slotMap = { avatar: 'avatar', frame: 'frame', card_skin: 'cardSkin', lobby_theme: 'lobbyTheme', entrance_fx: 'entranceFx', title: 'title' };
+        const slot = slotMap[item.category];
+        if (!slot) return true;
+        gp.equipped[slot] = item.id;
+        gp.cosmetics = db.getCosmeticsForUser(gp);
+        if (meta.roomCode && rooms.has(meta.roomCode)) {
+          const room = rooms.get(meta.roomCode);
+          const p = room.getPlayer(meta.playerId);
+          if (p) {
+            p.avatar = db.getAvatarKeyForUser(gp);
+            p.cosmetics = gp.cosmetics;
+          }
+        }
+        safeSend(ws, { type: 'toast', text: `Equipped ${item.name}!` });
+        safeSend(ws, { type: 'account_update', profile: gp });
+        return true;
+      }
       const user = requireAuth();
       if (!user) return true;
       const res = db.equipItem(user, msg.itemId);
@@ -404,7 +550,7 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
     case 'admin_adjust_coins': {
       const admin = requireAdmin();
       if (!admin) return true;
-      const target = db.findUserByIdOrName(msg.targetId || msg.target);
+      const target = msg.targetSelf ? admin : db.findUserByIdOrName(msg.targetId || msg.target);
       if (!target) {
         safeSend(ws, { type: 'error', message: 'User not found.' });
         return true;
@@ -414,11 +560,13 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
         safeSend(ws, { type: 'error', message: 'Enter a non-zero amount.' });
         return true;
       }
-      const reason = String(msg.reason || 'Admin adjustment').slice(0, 120);
+      const reason = String(msg.reason || (msg.targetSelf ? 'Admin self grant' : 'Admin adjustment')).slice(0, 120);
       db.grantCoins(target, amt, 'admin_adjust', reason, admin.username, true);
       db.logAdminAudit(admin.username, 'adjust_coins', target.username, `${amt > 0 ? '+' : ''}${amt} (${reason})`);
       pushAccountUpdate(target.id);
-      sendToUser(target.id, { type: 'toast', text: `Admin updated your balance: ${amt > 0 ? '+' : ''}${amt} coins.` });
+      if (!msg.targetSelf) {
+        sendToUser(target.id, { type: 'toast', text: `Admin updated your balance: ${amt > 0 ? '+' : ''}${amt} coins.` });
+      }
       safeSend(ws, { type: 'toast', text: `Updated ${target.username}: ${amt > 0 ? '+' : ''}${amt} coins.` });
       safeSend(ws, { type: 'admin_data', ...db.getAdminDashboard(getOnlineUserIds().size, rooms.size) });
       return true;
@@ -478,8 +626,20 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
       const admin = requireAdmin();
       if (!admin) return true;
       const src = msg.item && typeof msg.item === 'object' ? msg.item : msg;
-      const name = String(src.name || '').trim().slice(0, 32);
       const price = Math.max(0, Math.round(Number(src.price) || 0));
+      const existing = src.id ? db.data.storeItems.find((i) => i.id === src.id) : null;
+      if (existing) {
+        if (src.name) existing.name = String(src.name).trim().slice(0, 32);
+        existing.price = price;
+        if (typeof src.active === 'boolean') existing.active = src.active;
+        db.logAdminAudit(admin.username, 'update_store_price', existing.name, `Price set to ${price} coins`);
+        db.scheduleSave();
+        safeSend(ws, { type: 'toast', text: `Updated ${existing.name} price to ¢${price}!` });
+        broadcastGlobal({ type: 'store_catalog', store: db.getStoreCatalog() });
+        safeSend(ws, { type: 'admin_data', ...db.getAdminDashboard(getOnlineUserIds().size, rooms.size) });
+        return true;
+      }
+      const name = String(src.name || '').trim().slice(0, 32);
       const rawCat = String(src.category || 'title');
       const catAlias = { cardSkin: 'card_skin', lobbyTheme: 'lobby_theme', entranceFx: 'entrance_fx' };
       const mappedCat = catAlias[rawCat] || rawCat;
@@ -488,25 +648,18 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
         safeSend(ws, { type: 'error', message: 'Item name is required.' });
         return true;
       }
-      const existing = src.id ? db.data.storeItems.find((i) => i.id === src.id) : null;
-      if (existing) {
-        existing.name = name;
-        existing.price = price;
-        if (typeof src.active === 'boolean') existing.active = src.active;
-      } else {
-        db.data.storeItems.push({
-          id: `${category}_${makeShortId('I').toLowerCase()}`,
-          name,
-          category,
-          price,
-          desc: String(src.desc || 'Custom store item.').slice(0, 100),
-          titleText: category === 'title' ? name.toUpperCase() : undefined,
-          avatarKey: category === 'avatar' ? 'star' : undefined,
-          emote: category === 'emote' ? '🔥' : undefined,
-          cssClass: category === 'frame' ? 'frame-emerald' : (category === 'card_skin' ? 'skin-neon' : (category === 'lobby_theme' ? 'theme-midnight' : '')),
-          active: true
-        });
-      }
+      db.data.storeItems.push({
+        id: `${category}_${makeShortId('I').toLowerCase()}`,
+        name,
+        category,
+        price,
+        desc: String(src.desc || 'Custom store item.').slice(0, 100),
+        titleText: category === 'title' ? name.toUpperCase() : undefined,
+        avatarKey: category === 'avatar' ? 'star' : undefined,
+        emote: category === 'emote' ? '🔥' : undefined,
+        cssClass: category === 'frame' ? 'frame-emerald' : (category === 'card_skin' ? 'skin-neon' : (category === 'lobby_theme' ? 'theme-midnight' : '')),
+        active: true
+      });
       db.logAdminAudit(admin.username, 'save_store_item', name, `${category} @ ${price} coins`);
       db.scheduleSave();
       safeSend(ws, { type: 'toast', text: `Saved store item: ${name}` });

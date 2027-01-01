@@ -93,7 +93,8 @@
   }
 
   function setAuthError(formType, msg) {
-    const el = $(formType === 'signup' ? 'auth-signup-error' : 'auth-login-error');
+    const idMap = { signup: 'auth-signup-error', guest: 'auth-guest-error', login: 'auth-login-error' };
+    const el = $(idMap[formType] || 'auth-login-error');
     if (!el) return;
     if (!msg) {
       el.textContent = '';
@@ -243,13 +244,21 @@
       return `<div class="store-prev-avatar">${window.UnoCards.renderAvatarSVG(item.avatarKey || 'boy')}</div>`;
     }
     if (item.category === 'frame') {
-      return `<div class="store-prev-avatar ${esc(item.cssClass || '')}">${window.UnoCards ? window.UnoCards.renderAvatarSVG('crown') : ''}</div>`;
+      return `<div class="store-prev-avatar ${esc(item.cssClass || '')}">${window.UnoCards ? window.UnoCards.renderAvatarSVG('boy') : ''}</div>`;
     }
     if (item.category === 'card_skin' || item.category === 'cardSkin') {
-      return `<div class="store-prev-swatch card-swatch ${esc(item.cssClass || '')}"><span>UNO</span></div>`;
+      const cls = esc(item.cssClass || 'skin-classic');
+      return `<div class="store-prev-card ${cls}">
+        <span class="spc-rim"></span>
+        <span class="spc-oval"><span>UNO</span></span>
+      </div>`;
     }
     if (item.category === 'lobby_theme' || item.category === 'lobbyTheme') {
-      return `<div class="store-prev-swatch theme-swatch ${esc(item.cssClass || '')}"><span>TABLE</span></div>`;
+      const cls = esc(item.cssClass || 'theme-emerald');
+      return `<div class="store-prev-table ${cls}">
+        <span class="spt-felt"><span class="spt-deck"></span><span class="spt-discard"></span></span>
+        ${item.id === 'theme_cosmic' ? '<i class="spt-star s1"></i><i class="spt-star s2"></i><i class="spt-star s3"></i>' : ''}
+      </div>`;
     }
     if (item.category === 'emote') {
       return `<div class="store-prev-emote">${esc(item.emote || '✨')}</div>`;
@@ -258,7 +267,13 @@
       return `<div class="store-prev-title">${esc(item.titleText || item.name)}</div>`;
     }
     if (item.category === 'entrance_fx' || item.category === 'entranceFx') {
-      return `<div class="store-prev-fx">⚡</div>`;
+      if (item.id === 'entrance_shockwave') {
+        return `<div class="store-prev-fx is-shock"><span class="pfx-ring"></span><span class="pfx-core">✦</span></div>`;
+      }
+      if (item.id === 'entrance_spark') {
+        return `<div class="store-prev-fx is-spark"><span class="pfx-core">✨</span><i class="pfx-dot d1"></i><i class="pfx-dot d2"></i><i class="pfx-dot d3"></i></div>`;
+      }
+      return `<div class="store-prev-fx is-std"><span>→</span></div>`;
     }
     return `<div class="store-prev-fx">★</div>`;
   }
@@ -384,37 +399,38 @@
     }
   }
 
-  function renderProfileCosmeticGrid(categories, emptyMsg) {
+  function renderMissionsModal() {
+    const list = $('missions-only-list');
+    const evBanner = $('missions-event-banner');
     const p = state.profile;
-    const owned = new Set((p && p.inventory) || []);
-    const equipped = (p && p.equipped) || {};
-    const items = (state.store.items || []).filter((i) => categories.includes(i.category) && i.active !== false);
-    if (!items.length) {
-      return `<div class="hub-empty">${esc(emptyMsg)}</div>`;
-    }
-    return `<div class="store-grid">${items.map((item) => {
-      const isOwned = owned.has(item.id) || Boolean(item.free);
-      const isEquipped = equipped[equippedKeyForCategory(item.category)] === item.id;
-      const levelLock = item.unlockLevel && (!p || p.level < item.unlockLevel) && !isOwned;
-      let actionHtml = '';
-      if (isEquipped) {
-        actionHtml = `<span class="hub-pill is-equipped">Equipped</span>`;
-      } else if (isOwned) {
-        actionHtml = `<button type="button" class="btn btn-secondary btn-sm" data-equip-id="${esc(item.id)}">Equip</button>`;
-      } else if (levelLock) {
-        actionHtml = `<span class="hub-pill is-locked">Lv ${item.unlockLevel} Lock</span>`;
+    if (!list) return;
+    if (evBanner) {
+      const ev = state.store.activeEvent;
+      if (ev && ev.active) {
+        evBanner.classList.remove('hidden');
+        evBanner.innerHTML = `🎉 <strong>${esc(ev.name)}</strong> — ${ev.xpMultiplier}x XP · ${ev.coinMultiplier}x Coins!`;
       } else {
-        actionHtml = `<button type="button" class="btn btn-primary btn-sm" data-buy-id="${esc(item.id)}">Buy · ¢${item.price}</button>`;
+        evBanner.classList.add('hidden');
       }
-      return `<div class="store-card ${isOwned ? '' : 'is-unowned'}">
-        <div class="store-preview">${previewMarkup(item)}</div>
-        <div class="store-info">
-          <div class="store-name">${esc(item.name)}</div>
-          <div class="store-desc">${esc(item.desc || '')}</div>
-          <div class="store-actions">${actionHtml}</div>
+    }
+    const missions = (p && p.missions) || state.store.missions || [];
+    if (!missions.length) {
+      list.innerHTML = `<div class="hub-empty">No active missions right now. Check back soon!</div>`;
+      return;
+    }
+    list.innerHTML = missions.map((m) => {
+      const claimed = Boolean(m.claimed);
+      const canClaim = Boolean(p && !p.isGuest && (m.canClaim || m.claimable) && !claimed);
+      return `<div class="reward-row ${claimed ? 'is-done' : ''}">
+        <div>
+          <div class="reward-title">${esc(m.title || m.name)}</div>
+          <div class="reward-meta">${esc(m.desc || '')} · +${m.coins}¢ · +${m.xp || 0} XP · ${esc(m.period || 'daily')}</div>
         </div>
+        ${claimed
+          ? `<span class="hub-pill is-equipped">Claimed</span>`
+          : `<button type="button" class="btn ${canClaim ? 'btn-primary' : 'btn-ghost'} btn-sm" ${canClaim ? '' : 'disabled'} data-claim-mission="${esc(m.id)}">${canClaim ? 'Claim' : `${m.progress || 0}/${m.target || 1}`}</button>`}
       </div>`;
-    }).join('')}</div>`;
+    }).join('');
   }
 
   // ==================== PROFILE, STATS, HISTORY, LEDGER ====================
@@ -439,7 +455,7 @@
             ${window.UnoCards ? window.UnoCards.renderAvatarSVG(avatarKeyFromItem(p.equipped && p.equipped.avatar)) : ''}
           </div>
           <div class="prof-hero-meta">
-            <div class="prof-hero-name">${formatNameHTML(p.username)} ${p.role === 'admin' ? '<span class="hub-pill is-admin">ADMIN</span>' : ''}</div>
+            <div class="prof-hero-name">${formatNameHTML(p.username)} ${p.role === 'admin' ? '<span class="hub-pill is-admin">ADMIN</span>' : ''}${p.isGuest ? '<span class="hub-pill is-locked">GUEST</span>' : ''}</div>
             <div class="prof-hero-rank">Level ${p.level} · <strong>${esc(rankLabel)}</strong> · Total XP: ${Number(p.totalXp || 0).toLocaleString()}</div>
             <div class="prof-xp-bar"><span style="width:${pct}%"></span></div>
             <div class="prof-xp-caption">${Number(curXp).toLocaleString()} / ${Number(p.nextLevelXp || 0).toLocaleString()} XP to Level ${p.level + 1}</div>
@@ -459,48 +475,6 @@
           <div class="stat-card"><span>Liar Wins</span><strong>${s.liarWins || 0}</strong></div>
           <div class="stat-card"><span>Team Wins</span><strong>${s.teamWins || 0}</strong></div>
         </div>`;
-    } else if (state.profTab === 'avatar') {
-      body.innerHTML = `<h3 class="hub-section-title">Avatars (Free &amp; Unlockable)</h3>` + renderProfileCosmeticGrid(['avatar'], 'No avatars available.');
-    } else if (state.profTab === 'frame') {
-      body.innerHTML = `<h3 class="hub-section-title">Profile Frames</h3>` + renderProfileCosmeticGrid(['frame'], 'No frames available.');
-    } else if (state.profTab === 'card_skin') {
-      body.innerHTML = `<h3 class="hub-section-title">Card Skins &amp; Backs</h3>` + renderProfileCosmeticGrid(['card_skin'], 'No card skins available.');
-    } else if (state.profTab === 'lobby_theme') {
-      body.innerHTML = `<h3 class="hub-section-title">Lobby &amp; Table Themes</h3>` + renderProfileCosmeticGrid(['lobby_theme'], 'No themes available.');
-    } else if (state.profTab === 'extras') {
-      body.innerHTML = `<h3 class="hub-section-title">Emotes, Entrances &amp; Titles</h3>` + renderProfileCosmeticGrid(['emote', 'entrance_fx', 'title'], 'No extras available.');
-    } else if (state.profTab === 'missions') {
-      const rewards = p.rewards || [];
-      const missions = p.missions || [];
-      body.innerHTML = `
-        <h3 class="hub-section-title">Daily &amp; Weekly Missions</h3>
-        <div class="reward-list">${missions.length ? missions.map((m) => {
-          const claimed = Boolean(m.claimed);
-          const canClaim = Boolean((m.canClaim || m.claimable) && !claimed);
-          return `<div class="reward-row ${claimed ? 'is-done' : ''}">
-            <div>
-              <div class="reward-title">${esc(m.title || m.name)}</div>
-              <div class="reward-meta">${esc(m.desc || '')} · +${m.coins}¢ · +${m.xp || 0} XP · ${esc(m.period || 'daily')}</div>
-            </div>
-            ${claimed
-              ? `<span class="hub-pill is-equipped">Claimed</span>`
-              : `<button type="button" class="btn ${canClaim ? 'btn-primary' : 'btn-ghost'} btn-sm" ${canClaim ? '' : 'disabled'} data-claim-mission="${esc(m.id)}">${canClaim ? 'Claim' : `${m.progress || 0}/${m.target || 1}`}</button>`}
-          </div>`;
-        }).join('') : '<div class="hub-empty">No active missions right now.</div>'}</div>
-        <h3 class="hub-section-title">Activity Rewards</h3>
-        <div class="reward-list">${rewards.length ? rewards.map((r) => {
-          const claimed = Boolean(r.claimed);
-          const canClaim = Boolean((r.canClaim || r.claimable) && !claimed);
-          return `<div class="reward-row ${claimed ? 'is-done' : ''}">
-            <div>
-              <div class="reward-title">${esc(r.title || r.name)}</div>
-              <div class="reward-meta">+${r.coins}¢ · +${r.xp || 0} XP · ${esc(r.type === 'daily' ? 'Daily' : 'One-Time')}</div>
-            </div>
-            ${claimed
-              ? `<span class="hub-pill is-equipped">Claimed</span>`
-              : `<button type="button" class="btn ${canClaim ? 'btn-primary' : 'btn-ghost'} btn-sm" ${canClaim ? '' : 'disabled'} data-claim-reward="${esc(r.id)}">${canClaim ? 'Claim' : `${r.progress || 0}/${r.target || 1}`}</button>`}
-          </div>`;
-        }).join('') : '<div class="hub-empty">No active rewards right now.</div>'}</div>`;
     } else if (state.profTab === 'history') {
       const hist = p.matchHistory || [];
       body.innerHTML = hist.length
@@ -674,6 +648,19 @@
     } else if (tab === 'coins') {
       const logs = data.audit || data.auditLog || [];
       body.innerHTML = `
+        <div class="adm-self-coins">
+          <span class="adm-self-label">Add Coins to Self (${esc(state.profile ? state.profile.username : 'Admin')}):</span>
+          <div class="row-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-adm-self-coins="500">+500¢</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-adm-self-coins="1000">+1,000¢</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-adm-self-coins="5000">+5,000¢</button>
+          </div>
+          <form id="form-adm-self-coin" class="adm-self-form">
+            <input id="adm-self-amt" type="number" class="text-input" placeholder="Custom amount" value="1000" min="1" required />
+            <button type="submit" class="btn btn-primary btn-sm">Add to Me</button>
+          </form>
+        </div>
+        <h3 class="hub-section-title">Adjust Any Player Coins</h3>
         <form id="form-adm-coins" class="adm-form">
           <input id="adm-coin-target" class="text-input" placeholder="Username or User ID" required />
           <input id="adm-coin-amount" type="number" class="text-input" placeholder="Amount (+add / -deduct)" required />
@@ -715,9 +702,11 @@
           <button type="submit" class="btn btn-primary btn-sm">Add Item</button>
         </form>
         <div class="hub-table">${(data.storeItems || []).map((i) => `
-          <div class="hub-row">
-            <div class="grow"><strong>${esc(i.name)}</strong> (${esc(i.category)}) · ¢${i.price} <span class="hub-dim">${esc(i.id)}</span></div>
-            <div class="row-actions">
+          <div class="hub-row adm-store-row">
+            <div class="grow"><strong>${esc(i.name)}</strong> <span class="hub-dim">(${esc(i.category)}) · ${esc(i.id)}</span></div>
+            <div class="row-actions adm-price-edit">
+              <input type="number" min="0" class="text-input adm-price-input" data-adm-price-input="${esc(i.id)}" value="${Number(i.price || 0)}" aria-label="Price for ${esc(i.name)}" />
+              <button type="button" class="btn btn-secondary btn-sm" data-adm-save-price="${esc(i.id)}">Save</button>
               ${protectedIds.has(i.id)
                 ? `<span class="hub-pill is-locked">Default</span>`
                 : `<button type="button" class="btn btn-danger-sm" data-adm-del-store="${esc(i.id)}">Delete</button>`}
@@ -815,16 +804,28 @@
 
       case 'auth_guest_ok':
         state.isGuest = true;
-        state.profile = null;
+        state.profile = msg.profile || null;
         state.token = null;
+        if (msg.store) applyStorePayload(msg.store);
         localStorage.removeItem(SESSION_KEY);
         localStorage.setItem(GUEST_KEY, '1');
+        setAuthError('login', '');
+        setAuthError('signup', '');
+        setAuthError('guest', '');
         closeModal('modal-auth');
         updateAccountHUD();
-        toastFn('Playing as Guest (progress not saved).', 'info');
+        toastFn(`Playing as Guest (${(state.profile && state.profile.username) || msg.guestName}) — not on leaderboards.`, 'info');
         return true;
 
       case 'auth_error': {
+        if (msg.form === 'guest' || !$('auth-guest-panel').classList.contains('hidden')) {
+          const el = $('auth-guest-error');
+          if (el) {
+            el.textContent = msg.message || 'Invalid guest username.';
+            el.classList.remove('hidden');
+          }
+          return true;
+        }
         const isSignup = !$('form-auth-signup').classList.contains('hidden');
         setAuthError(isSignup ? 'signup' : 'login', msg.message || 'Authentication failed.');
         return true;
@@ -848,6 +849,7 @@
         updateAccountHUD();
         if (!$('modal-store').classList.contains('hidden')) renderStore();
         if (!$('modal-inventory').classList.contains('hidden')) renderInventory();
+        if (!$('modal-missions').classList.contains('hidden')) renderMissionsModal();
         if (!$('modal-rewards').classList.contains('hidden')) renderRewards();
         if (!$('modal-profile').classList.contains('hidden')) renderProfile();
         return true;
@@ -857,6 +859,7 @@
         if (msg.store) applyStorePayload(msg.store);
         renderStore();
         renderInventory();
+        renderMissionsModal();
         renderRewards();
         renderAnnouncementBanner();
         return true;
@@ -962,9 +965,19 @@
       openModal('modal-store');
     });
     $('btn-open-inventory')?.addEventListener('click', () => {
-      if (!requireSignedIn('Inventory')) return;
+      if (!state.profile) {
+        if (!requireSignedIn('Inventory')) return;
+      }
       renderInventory();
       openModal('modal-inventory');
+    });
+    $('btn-open-missions')?.addEventListener('click', () => {
+      if (!state.profile) {
+        if (!requireSignedIn('Missions')) return;
+      }
+      sendFn({ type: 'get_store' });
+      renderMissionsModal();
+      openModal('modal-missions');
     });
     $('btn-open-rewards')?.addEventListener('click', () => {
       if (!requireSignedIn('Rewards & Redeem')) return;
@@ -973,7 +986,9 @@
       openModal('modal-rewards');
     });
     $('btn-open-profile')?.addEventListener('click', () => {
-      if (!requireSignedIn('Account Stats')) return;
+      if (!state.profile) {
+        if (!requireSignedIn('Account Stats')) return;
+      }
       sendFn({ type: 'get_profile' });
       renderProfile();
       openModal('modal-profile');
@@ -1005,6 +1020,29 @@
       if (!state.token) return;
       window.open(`/api/admin/backup?token=${encodeURIComponent(state.token)}`, '_blank');
     });
+    $('btn-admin-restore')?.addEventListener('click', () => {
+      $('input-admin-restore')?.click();
+    });
+    $('input-admin-restore')?.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file || !state.token) return;
+      try {
+        const text = await file.text();
+        const json = JSON.parse(text);
+        const res = await fetch(`/api/admin/restore?token=${encodeURIComponent(state.token)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(json)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Restore failed.');
+        toastFn(`Restored ${data.restoredUsers} player account(s)!`, 'success');
+        sendFn({ type: 'admin_dashboard' });
+      } catch (err) {
+        toastFn(`Restore failed: ${err.message}`, 'error');
+      }
+    });
 
     // Auth tabs
     $('auth-tabs')?.addEventListener('click', (e) => {
@@ -1015,6 +1053,13 @@
       $('form-auth-login').classList.toggle('hidden', tab !== 'login');
       $('form-auth-signup').classList.toggle('hidden', tab !== 'signup');
       $('auth-guest-panel').classList.toggle('hidden', tab !== 'guest');
+      if (tab === 'guest') {
+        setAuthError('guest', '');
+        const gInput = $('auth-guest-user');
+        if (gInput && !gInput.value.trim()) {
+          gInput.value = `Player${Math.floor(1 + Math.random() * 100)}`;
+        }
+      }
     });
 
     $('form-auth-login')?.addEventListener('submit', (e) => {
@@ -1037,7 +1082,12 @@
       });
     });
 
-    $('btn-continue-guest')?.addEventListener('click', () => sendFn({ type: 'auth_guest' }));
+    $('auth-guest-panel')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      setAuthError('guest', '');
+      const username = ($('auth-guest-user') && $('auth-guest-user').value.trim()) || '';
+      sendFn({ type: 'auth_guest', username });
+    });
     $('btn-auth-logout')?.addEventListener('click', () => {
       sendFn({ type: 'auth_logout' });
       state.token = null;
@@ -1109,6 +1159,21 @@
       if (admDelCode) return sendFn({ type: 'admin_delete_code', code: admDelCode.getAttribute('data-adm-del-code') });
       const admDelStore = e.target.closest('[data-adm-del-store]');
       if (admDelStore) return sendFn({ type: 'admin_delete_store_item', itemId: admDelStore.getAttribute('data-adm-del-store') });
+      const admSavePrice = e.target.closest('[data-adm-save-price]');
+      if (admSavePrice) {
+        const id = admSavePrice.getAttribute('data-adm-save-price');
+        const input = document.querySelector(`[data-adm-price-input="${id}"]`);
+        if (input) {
+          sendFn({ type: 'admin_save_store_item', id, price: Math.max(0, Number(input.value) || 0) });
+        }
+        return;
+      }
+      const admSelfCoin = e.target.closest('[data-adm-self-coins]');
+      if (admSelfCoin) {
+        const amt = Number(admSelfCoin.getAttribute('data-adm-self-coins')) || 0;
+        if (amt > 0) sendFn({ type: 'admin_adjust_coins', targetSelf: true, amount: amt, reason: `Admin quick self-grant +${amt}` });
+        return;
+      }
       const admDelReward = e.target.closest('[data-adm-del-reward]');
       if (admDelReward) return sendFn({ type: 'admin_delete_reward', rewardId: admDelReward.getAttribute('data-adm-del-reward') });
       const admDelMission = e.target.closest('[data-adm-del-mission]');
@@ -1170,6 +1235,12 @@
         e.preventDefault();
         const q = $('input-search-player').value.trim();
         if (q) sendFn({ type: 'search_players', query: q });
+      } else if (e.target.id === 'form-adm-self-coin') {
+        e.preventDefault();
+        const amt = Math.max(1, Math.round(Number($('adm-self-amt').value) || 0));
+        if (amt > 0) {
+          sendFn({ type: 'admin_adjust_coins', targetSelf: true, amount: amt, reason: `Admin self-grant +${amt}` });
+        }
       } else if (e.target.id === 'form-adm-coins') {
         e.preventDefault();
         sendFn({

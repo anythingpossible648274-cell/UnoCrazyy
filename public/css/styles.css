@@ -5702,4 +5702,270 @@ button, .uno-card, .deck-anchor {
   .stat-grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 6px; }
 }
 
+/* ==================== SETTINGS MODAL SCROLL & COMPACT FIX ==================== */
+.settings-modal {
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 18px 20px;
+  gap: 10px;
+}
+.settings-modal .rules-header {
+  flex-shrink: 0;
+  align-items: center;
+}
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  padding-right: 4px;
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .settings-modal {
+    max-height: 92vh;
+    width: min(92vw, 560px);
+    padding: 12px 16px;
+    gap: 8px;
+  }
+  .settings-body { gap: 8px; }
+  .settings-modal .settings-section { gap: 5px; }
+  .settings-modal .seg-btn { padding: 6px 8px; font-size: 0.76rem; }
+  .settings-modal .settings-note { font-size: 0.68rem; }
+  .settings-modal .settings-legal { margin-top: 6px; padding-top: 8px; font-size: 0.64rem; }
+}
+
+/* ==================== ADMIN SELF-COINS & INLINE PRICE EDITOR ==================== */
+.adm-self-coins {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(217, 169, 78, 0.16), rgba(16, 185, 129, 0.12));
+  border: 1px solid rgba(217, 169, 78, 0.45);
+  margin-bottom: 10px;
+}
+.adm-self-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #fde68a;
+  margin-right: 4px;
+}
+.adm-self-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.adm-self-form .text-input {
+  width: 112px;
+  padding: 6px 10px;
+  font-size: 0.76rem;
+}
+.adm-price-edit {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.adm-price-input {
+  width: 82px !important;
+  min-width: 72px !important;
+  padding: 5px 8px !important;
+  font-size: 0.74rem !important;
+  font-family: 'JetBrains Mono', monospace;
+  text-align: right;
+}
+
+/* ==================== RICH STORE & INVENTORY PREVIEWS ==================== */
+/* Mini Card Skin Preview */
+.store-prev-card {
+  position: relative;
+  width: 44px;
+  height: 64px;
+  border-radius: 8px;
+  background: linear-gradient(150deg, #1e293b 0%, #0f172a 100%);
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.store-prev-card .spc-oval {
+  width: 30px;
+  height: 46px;
+  border-radius: 50%;
+  transform: rotate(-20deg);
+  background: linear-gradient(145deg, #e0332d, #991b1b);
+  display: grid;
+  place-items: center;
+  border: 1.5px solid #fde68a;
+}
+.store-prev-card .spc-oval span {
+  font-family: 'Rubik', sans-serif;
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.52rem;
+  color: #fde047;
+  transform: rotate(20deg);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+.store-prev-card.skin-neon {
+  background: linear-gradient(145deg, #0b1120, #1e1b4b);
+  border-color: #22d3ee;
+  box-shadow: 0 0 16px rgba(34, 211, 238, 0.6), 0 0 6px rgba(139, 92, 246, 0.7);
+}
+.store-prev-card.skin-neon .spc-oval {
+  background: linear-gradient(135deg, #06b6d4, #8b5cf6);
+  border-color: #e0f2fe;
+}
+.store-prev-card.skin-gold {
+  background: linear-gradient(145deg, #451a03, #78350f);
+  border-color: #facc15;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.55), inset 0 0 8px rgba(253, 224, 71, 0.35);
+}
+.store-prev-card.skin-gold .spc-oval {
+  background: linear-gradient(135deg, #f59e0b, #fef08a);
+  border-color: #fffbeb;
+}
+.store-prev-card.skin-gold .spc-oval span { color: #451a03; }
+.store-prev-card.skin-obsidian {
+  background: linear-gradient(145deg, #020617, #1e293b);
+  border-color: #94a3b8;
+  box-shadow: 0 0 14px rgba(148, 163, 184, 0.45), inset 0 0 6px rgba(226, 232, 240, 0.25);
+}
+.store-prev-card.skin-obsidian .spc-oval {
+  background: linear-gradient(135deg, #334155, #64748b);
+  border-color: #e2e8f0;
+}
+.store-prev-card.skin-aurora {
+  background: linear-gradient(145deg, #064e3b, #1e3a8a, #581c87);
+  border-color: #5eead4;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.55), 0 0 10px rgba(168, 85, 247, 0.5);
+}
+.store-prev-card.skin-aurora .spc-oval {
+  background: linear-gradient(135deg, #10b981, #38bdf8, #c084fc);
+  border-color: #ffffff;
+}
+
+/* Mini Felt Table Theme Preview */
+.store-prev-table {
+  position: relative;
+  width: 96px;
+  height: 56px;
+  border-radius: 999px;
+  padding: 5px;
+  background: linear-gradient(180deg, #5c3a21, #2e1b0e);
+  border: 2px solid rgba(217, 169, 78, 0.65);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.store-prev-table .spt-felt {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: radial-gradient(circle at 50% 45%, #166e5c 0%, #0d473c 60%, #072923 100%);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+.store-prev-table.theme-midnight .spt-felt {
+  background: radial-gradient(circle at 50% 45%, #2563eb 0%, #172554 62%, #070b1a 100%);
+}
+.store-prev-table.theme-ruby .spt-felt {
+  background: radial-gradient(circle at 50% 45%, #be123c 0%, #5f0f24 62%, #1d040b 100%);
+}
+.store-prev-table.theme-cosmic .spt-felt {
+  background: radial-gradient(circle at 50% 45%, #7e22ce 0%, #312e81 62%, #0b061d 100%);
+}
+.store-prev-table .spt-deck,
+.store-prev-table .spt-discard {
+  width: 14px;
+  height: 20px;
+  border-radius: 3px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+}
+.store-prev-table .spt-deck {
+  background: linear-gradient(145deg, #1e293b, #0f172a);
+  border: 1px solid #f8fafc;
+}
+.store-prev-table .spt-discard {
+  background: linear-gradient(145deg, #ef4444, #b91c1c);
+  border: 1px solid #fde68a;
+  transform: rotate(10deg);
+}
+.store-prev-table .spt-star {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fde047;
+  box-shadow: 0 0 5px #fff;
+}
+.store-prev-table .spt-star.s1 { top: 10px; left: 16px; }
+.store-prev-table .spt-star.s2 { top: 14px; right: 18px; }
+.store-prev-table .spt-star.s3 { bottom: 10px; left: 32px; }
+
+/* Entrance FX Mini Previews */
+.store-prev-fx {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+}
+.store-prev-fx.is-shock .pfx-ring {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 2.5px solid #fde047;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.7), inset 0 0 10px rgba(250, 204, 21, 0.35);
+  animation: fxPulse 1.8s ease-in-out infinite;
+}
+.store-prev-fx.is-spark .pfx-dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fde047;
+  box-shadow: 0 0 8px #fde047;
+}
+.store-prev-fx.is-spark .pfx-dot.d1 { top: 6px; left: 10px; }
+.store-prev-fx.is-spark .pfx-dot.d2 { top: 12px; right: 6px; background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+.store-prev-fx.is-spark .pfx-dot.d3 { bottom: 6px; left: 22px; background: #f472b6; box-shadow: 0 0 8px #f472b6; }
+@keyframes fxPulse {
+  0%, 100% { transform: scale(0.82); opacity: 0.9; }
+  50% { transform: scale(1.08); opacity: 0.45; }
+}
+
+/* ==================== PER-PLAYER OPPONENT MINI CARD-BACK SKINS ==================== */
+.opp-mini-card.skin-neon {
+  background: linear-gradient(145deg, #06b6d4, #8b5cf6) !important;
+  border-color: #67e8f9 !important;
+  box-shadow: 0 0 6px rgba(34, 211, 238, 0.75) !important;
+}
+.opp-mini-card.skin-gold {
+  background: linear-gradient(145deg, #b45309, #fde047) !important;
+  border-color: #fef08a !important;
+  box-shadow: 0 0 6px rgba(250, 204, 21, 0.8) !important;
+}
+.opp-mini-card.skin-obsidian {
+  background: linear-gradient(145deg, #020617, #334155) !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 0 6px rgba(148, 163, 184, 0.6) !important;
+}
+.opp-mini-card.skin-aurora {
+  background: linear-gradient(145deg, #10b981, #38bdf8, #a855f7) !important;
+  border-color: #e0f2fe !important;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.8) !important;
+}
+
+
 

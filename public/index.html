@@ -71,6 +71,7 @@
         <nav class="home-frameless-nav" aria-label="Account hubs">
           <button type="button" class="acct-btn" id="btn-open-store" title="CRAZYY STORE">Store</button>
           <button type="button" class="acct-btn" id="btn-open-inventory" title="Inventory">Inv</button>
+          <button type="button" class="acct-btn" id="btn-open-missions" title="Daily & Weekly Missions">Missions</button>
           <button type="button" class="acct-btn" id="btn-open-rewards" title="Rewards & Redeem Codes">Rewards</button>
           <button type="button" class="acct-btn" id="btn-open-friends" title="Friends & Social">Friends<span class="acct-badge hidden" id="friends-req-badge">0</span></button>
           <button type="button" class="acct-btn" id="btn-open-leaderboard" title="Leaderboards">Top</button>
@@ -506,31 +507,33 @@
           </button>
         </div>
 
-        <div class="settings-section">
-          <span class="field-label">Graphics Quality</span>
-          <div class="seg-group" id="gfx-picker" role="radiogroup" aria-label="Graphics quality">
-            <button type="button" class="seg-btn" data-gfx-opt="default">Default</button>
-            <button type="button" class="seg-btn" data-gfx-opt="low">Low</button>
-            <button type="button" class="seg-btn" data-gfx-opt="medium">Medium</button>
-            <button type="button" class="seg-btn" data-gfx-opt="high">High</button>
+        <div class="settings-body hub-scroll-body">
+          <div class="settings-section">
+            <span class="field-label">Graphics Quality</span>
+            <div class="seg-group" id="gfx-picker" role="radiogroup" aria-label="Graphics quality">
+              <button type="button" class="seg-btn" data-gfx-opt="default">Default</button>
+              <button type="button" class="seg-btn" data-gfx-opt="low">Low</button>
+              <button type="button" class="seg-btn" data-gfx-opt="medium">Medium</button>
+              <button type="button" class="seg-btn" data-gfx-opt="high">High</button>
+            </div>
+            <p class="settings-note" id="gfx-note">Auto-balances visual quality and smoothness for your device.</p>
           </div>
-          <p class="settings-note" id="gfx-note">Auto-balances visual quality and smoothness for your device.</p>
-        </div>
 
-        <div class="settings-section">
-          <span class="field-label">Frame Rate (FPS)</span>
-          <div class="seg-group seg-3" id="fps-picker" role="radiogroup" aria-label="Frame rate mode">
-            <button type="button" class="seg-btn" data-fps-opt="auto">Auto</button>
-            <button type="button" class="seg-btn" data-fps-opt="60">60 FPS</button>
-            <button type="button" class="seg-btn" data-fps-opt="120">120 FPS</button>
+          <div class="settings-section">
+            <span class="field-label">Frame Rate (FPS)</span>
+            <div class="seg-group seg-3" id="fps-picker" role="radiogroup" aria-label="Frame rate mode">
+              <button type="button" class="seg-btn" data-fps-opt="auto">Auto</button>
+              <button type="button" class="seg-btn" data-fps-opt="60">60 FPS</button>
+              <button type="button" class="seg-btn" data-fps-opt="120">120 FPS</button>
+            </div>
+            <p class="settings-note">120 FPS unlocks uncapped native animations on 120Hz displays (60Hz screens stay capped by hardware).</p>
           </div>
-          <p class="settings-note">120 FPS unlocks uncapped native animations on 120Hz displays (60Hz screens stay capped by hardware).</p>
-        </div>
 
-        <div class="settings-legal">
-          <div class="legal-title">Legal &amp; Fair-Play Notice</div>
-          <p><strong>Fan-Made Tribute:</strong> UNO Royale (UnoCrazyy) is an independent fan-made card game and is <em>not</em> affiliated with, endorsed by, or sponsored by Mattel, Inc. or the official UNO&reg; trademark.</p>
-          <p><strong>Virtual Coins Only:</strong> Coins earned or spent in this game are purely virtual, non-transferable, non-refundable, and have zero real-world cash value. This game involves <strong>no gambling</strong>, no real-money wagering, and no paid random-reward or loot-box mechanics.</p>
+          <div class="settings-legal">
+            <div class="legal-title">Legal &amp; Fair-Play Notice</div>
+            <p><strong>Fan-Made Tribute:</strong> UNO Royale (UnoCrazyy) is an independent fan-made card game and is <em>not</em> affiliated with, endorsed by, or sponsored by Mattel, Inc. or the official UNO&reg; trademark.</p>
+            <p><strong>Virtual Coins Only:</strong> Coins earned or spent in this game are purely virtual, non-transferable, non-refundable, and have zero real-world cash value. This game involves <strong>no gambling</strong>, no real-money wagering, and no paid random-reward or loot-box mechanics.</p>
+          </div>
         </div>
       </div>
     </div>
@@ -701,14 +704,19 @@
             <input id="auth-signup-pass" type="password" maxlength="64" placeholder="At least 4 characters" class="text-input" required />
           </div>
           <div class="auth-error hidden" id="auth-signup-error"></div>
-          <p class="settings-note">Includes 150 starter coins, a free cartoon avatar, saved XP/trophies, friends, and match history.</p>
+          <p class="settings-note">Includes 100 starter coins, free cartoon avatars, saved XP/trophies, friends, and match history.</p>
           <button type="submit" class="btn btn-primary btn-lg">Create Account</button>
         </form>
 
-        <div id="auth-guest-panel" class="auth-form hidden">
-          <p class="settings-note">Jump right into a room with a random guest name. Guest progress, coins, friends, and match history are <strong>not saved</strong>.</p>
-          <button type="button" class="btn btn-secondary btn-lg" id="btn-continue-guest">Play as Guest</button>
-        </div>
+        <form id="auth-guest-panel" class="auth-form hidden" autocomplete="off">
+          <div class="field-group">
+            <label for="auth-guest-user" class="field-label">Guest Username</label>
+            <input id="auth-guest-user" type="text" maxlength="18" placeholder="Player1 - Player100" class="text-input" />
+          </div>
+          <div class="auth-error hidden" id="auth-guest-error"></div>
+          <p class="settings-note">Play immediately with a random or custom name. Registered account names cannot be used. Progress &amp; coins are session-only and <strong>not shown on leaderboards</strong>.</p>
+          <button type="submit" class="btn btn-secondary btn-lg" id="btn-continue-guest">Play as Guest</button>
+        </form>
 
         <div id="auth-signed-in-bar" class="auth-signed-in-bar hidden">
           <span id="auth-current-label"></span>
@@ -802,6 +810,25 @@
       </div>
     </div>
 
+    <!-- Dedicated Missions Modal -->
+    <div class="modal-backdrop hidden" id="modal-missions" role="dialog" aria-modal="true" aria-label="Daily and Weekly Missions">
+      <div class="hub-modal hub-modal-lg glass-walnut">
+        <div class="rules-header">
+          <div>
+            <span class="peek-kicker">DAILY &amp; WEEKLY TASKS</span>
+            <h2>Missions</h2>
+          </div>
+          <button type="button" class="icon-btn" data-close-hub="modal-missions" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="hub-scroll-body">
+          <div id="missions-event-banner" class="event-banner hidden"></div>
+          <div class="reward-list" id="missions-only-list"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Profile, Stats, Match History & Coin Ledger Modal -->
     <div class="modal-backdrop hidden" id="modal-profile" role="dialog" aria-modal="true" aria-label="Account Profile and Stats">
       <div class="hub-modal hub-modal-lg glass-walnut">
@@ -814,14 +841,8 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-        <div class="hub-tabs hub-tabs-scroll" id="profile-tabs">
+        <div class="hub-tabs" id="profile-tabs">
           <button type="button" class="hub-tab is-active" data-prof-tab="overview">Stats</button>
-          <button type="button" class="hub-tab" data-prof-tab="avatar">Avatars</button>
-          <button type="button" class="hub-tab" data-prof-tab="frame">Frames</button>
-          <button type="button" class="hub-tab" data-prof-tab="card_skin">Cards</button>
-          <button type="button" class="hub-tab" data-prof-tab="lobby_theme">Themes</button>
-          <button type="button" class="hub-tab" data-prof-tab="extras">Emotes &amp; Titles</button>
-          <button type="button" class="hub-tab" data-prof-tab="missions">Missions</button>
           <button type="button" class="hub-tab" data-prof-tab="history">History</button>
           <button type="button" class="hub-tab" data-prof-tab="ledger">Coin Log</button>
           <button type="button" class="hub-tab" data-prof-tab="unlocks">Unlocks</button>
@@ -891,6 +912,8 @@
             <h2>Admin Panel</h2>
           </div>
           <div class="hub-header-right">
+            <input type="file" id="input-admin-restore" accept="application/json,.json" class="hidden" />
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-admin-restore">Restore Backup</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-admin-backup">Download Backup</button>
             <button type="button" class="icon-btn" data-close-hub="modal-admin" aria-label="Close">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>

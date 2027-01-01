@@ -203,7 +203,7 @@ class GameDB {
       status: 'active', // 'active' | 'suspended' | 'banned'
       banUntil: null,
       banReason: '',
-      coins: 150,
+      coins: 100,
       totalXp: 0,
       trophies: 0,
       equipped: {
