@@ -629,6 +629,7 @@
           <div class="stat-card"><span>Active Rooms</span><strong>${s.activeRooms || 0}</strong></div>
           <div class="stat-card"><span>Open Reports</span><strong>${(data.reports || []).filter((r) => r.status !== 'resolved').length}</strong></div>
           <div class="stat-card"><span>Redeem Codes</span><strong>${(data.redeemCodes || []).length}</strong></div>
+          <div class="stat-card"><span>Storage</span><strong>${s.storageMode === 'mongodb' ? 'MongoDB Atlas' : 'Local JSON'}</strong></div>
         </div>`;
     } else if (tab === 'players') {
       const list = data.users || data.players || [];

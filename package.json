@@ -7,10 +7,17 @@
     "start": "node server.js",
     "dev": "node server.js"
   },
-  "keywords": ["uno", "card-game", "multiplayer", "websocket", "game"],
+  "keywords": [
+    "uno",
+    "card-game",
+    "multiplayer",
+    "websocket",
+    "game"
+  ],
   "license": "MIT",
   "dependencies": {
     "express": "^5.1.0",
+    "mongodb": "^7.10.1",
     "ws": "^8.18.1"
   },
   "engines": {

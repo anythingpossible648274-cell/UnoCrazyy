@@ -335,7 +335,7 @@ function detachSocketFromRoom(ws, removeFromGame = false) {
 
 // REST helpers
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, rooms: rooms.size, uptime: process.uptime() });
+  res.json({ ok: true, rooms: rooms.size, uptime: process.uptime(), storage: db.storageMode });
 });
 
 app.get('/api/rooms', (_req, res) => {
@@ -928,6 +928,29 @@ wss.on('close', () => {
   clearInterval(watchdog);
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`UNO Royale server running at http://localhost:${PORT}`);
-});
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Server] ${signal} received — flushing DB before exit...`);
+  try {
+    db.saveLocalOnly();
+    await db.closeCloud();
+  } catch (err) {
+    console.error('[Server] Shutdown flush error:', err.message);
+  }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+async function start() {
+  await db.connectCloud();
+  server.listen(PORT, HOST, () => {
+    console.log(`UNO Royale server running at http://localhost:${PORT} (storage: ${db.storageMode})`);
+  });
+}
+
+start();

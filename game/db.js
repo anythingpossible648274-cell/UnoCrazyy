@@ -95,8 +95,145 @@ class GameDB {
   constructor() {
     this.data = createEmptyDb();
     this.saveTimer = null;
+    this.mongoClient = null;
+    this.mongoCol = null;
+    this.cloudSaveTimer = null;
+    this.cloudSaving = false;
+    this.cloudDirty = false;
+    this.storageMode = 'local_json';
     this.load();
     this.ensureSeedData();
+  }
+
+  async connectCloud() {
+    const uri = String(process.env.MONGODB_URI || '').trim();
+    if (!uri) {
+      this.storageMode = 'local_json';
+      console.log('[DB] MONGODB_URI not set — using local file storage (set MONGODB_URI on Render for permanent persistence).');
+      return false;
+    }
+    try {
+      const { MongoClient } = require('mongodb');
+      const dbName = String(process.env.MONGODB_DB || 'uno_royale').trim() || 'uno_royale';
+      this.mongoClient = new MongoClient(uri, {
+        maxPoolSize: 4,
+        serverSelectionTimeoutMS: 8000,
+        connectTimeoutMS: 8000
+      });
+      await this.mongoClient.connect();
+      const mongoDb = this.mongoClient.db(dbName);
+      this.mongoCol = mongoDb.collection('game_state');
+
+      const doc = await this.mongoCol.findOne({ _id: 'main_db' });
+      if (doc && doc.data && typeof doc.data === 'object') {
+        this.data = { ...createEmptyDb(), ...doc.data };
+        this.data.meta = { totalMatches: 0, createdAt: Date.now(), ...(doc.data.meta || {}) };
+        this.ensureSeedData();
+        // Mirror cloud state locally as cache
+        this.saveLocalOnly();
+        this.storageMode = 'mongodb';
+        console.log(`[DB] Connected to MongoDB Atlas (${dbName}) — loaded ${Object.keys(this.data.users || {}).length} player account(s).`);
+      } else {
+        this.ensureSeedData();
+        this.storageMode = 'mongodb';
+        await this.flushCloudSave();
+        console.log(`[DB] Connected to MongoDB Atlas (${dbName}) — initialized fresh cloud DB.`);
+      }
+      return true;
+    } catch (err) {
+      this.storageMode = 'local_json';
+      this.mongoCol = null;
+      if (this.mongoClient) {
+        try { await this.mongoClient.close(); } catch {}
+        this.mongoClient = null;
+      }
+      console.error('[DB] MongoDB connection failed, falling back to local JSON:', err.message);
+      return false;
+    }
+  }
+
+  pruneBeforeSave() {
+    const cutoff = Date.now() - 60 * 24 * 60 * 60 * 1000;
+    if (this.data.sessions && typeof this.data.sessions === 'object') {
+      for (const [tok, s] of Object.entries(this.data.sessions)) {
+        if (!s || (s.createdAt && s.createdAt < cutoff)) {
+          delete this.data.sessions[tok];
+        }
+      }
+    }
+    if (Array.isArray(this.data.transactions) && this.data.transactions.length > 500) {
+      this.data.transactions.length = 500;
+    }
+    if (Array.isArray(this.data.adminAudit) && this.data.adminAudit.length > 250) {
+      this.data.adminAudit.length = 250;
+    }
+    if (Array.isArray(this.data.reports) && this.data.reports.length > 100) {
+      this.data.reports.length = 100;
+    }
+  }
+
+  saveLocalOnly() {
+    try {
+      this.pruneBeforeSave();
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = `${DB_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8');
+      fs.renameSync(tmp, DB_FILE);
+    } catch (err) {
+      console.error('[DB] Failed to save db.json:', err.message);
+    }
+  }
+
+  queueCloudSave() {
+    if (!this.mongoCol) return;
+    this.cloudDirty = true;
+    if (this.cloudSaveTimer) return;
+    this.cloudSaveTimer = setTimeout(() => {
+      this.cloudSaveTimer = null;
+      this.flushCloudSave().catch((err) => {
+        console.error('[DB] Cloud save error:', err.message);
+      });
+    }, 600);
+  }
+
+  async flushCloudSave() {
+    if (!this.mongoCol) return;
+    if (this.cloudSaveTimer) {
+      clearTimeout(this.cloudSaveTimer);
+      this.cloudSaveTimer = null;
+    }
+    if (this.cloudSaving) {
+      this.cloudDirty = true;
+      return;
+    }
+    this.cloudSaving = true;
+    try {
+      do {
+        this.cloudDirty = false;
+        this.pruneBeforeSave();
+        await this.mongoCol.replaceOne(
+          { _id: 'main_db' },
+          { _id: 'main_db', updatedAt: Date.now(), data: this.data },
+          { upsert: true }
+        );
+      } while (this.cloudDirty);
+    } catch (err) {
+      this.cloudDirty = true;
+      console.error('[DB] Failed to upsert MongoDB snapshot:', err.message);
+    } finally {
+      this.cloudSaving = false;
+    }
+  }
+
+  async closeCloud() {
+    try {
+      await this.flushCloudSave();
+    } catch {}
+    if (this.mongoClient) {
+      try { await this.mongoClient.close(); } catch {}
+      this.mongoClient = null;
+      this.mongoCol = null;
+    }
   }
 
   load() {
@@ -117,14 +254,8 @@ class GameDB {
   }
 
   saveNow() {
-    try {
-      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-      const tmp = `${DB_FILE}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8');
-      fs.renameSync(tmp, DB_FILE);
-    } catch (err) {
-      console.error('[DB] Failed to save db.json:', err.message);
-    }
+    this.saveLocalOnly();
+    this.queueCloudSave();
   }
 
   scheduleSave() {
@@ -945,7 +1076,8 @@ class GameDB {
         activeOnline: onlineCount,
         activeRooms: activeRoomsCount,
         totalMatches: this.data.meta.totalMatches || 0,
-        openReports: this.data.reports.filter((r) => r.status === 'open').length
+        openReports: this.data.reports.filter((r) => r.status === 'open').length,
+        storageMode: this.storageMode
       },
       users: users.slice(0, 120),
       redeemCodes: Object.values(this.data.redeemCodes),
