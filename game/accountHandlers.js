@@ -244,6 +244,10 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
           safeSend(ws, { type: 'error', message: 'Item not found.' });
           return true;
         }
+        if (item.adminOnly) {
+          safeSend(ws, { type: 'error', message: 'Admin required for this exclusive item.' });
+          return true;
+        }
         if (gp.inventory.includes(item.id) || item.free) {
           safeSend(ws, { type: 'error', message: 'You already own this item.' });
           return true;
@@ -283,6 +287,10 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
         const item = db.data.storeItems.find((i) => i.id === msg.itemId && i.active !== false);
         if (!item) {
           safeSend(ws, { type: 'error', message: 'Item not found.' });
+          return true;
+        }
+        if (item.adminOnly) {
+          safeSend(ws, { type: 'error', message: 'Admin required for this exclusive item.' });
           return true;
         }
         if (!gp.inventory.includes(item.id) && !item.free) {
@@ -672,7 +680,7 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
       const admin = requireAdmin();
       if (!admin) return true;
       const itemId = String(msg.itemId || msg.id || '');
-      const protectedIds = new Set(['skin_classic', 'theme_emerald', 'frame_none', 'entrance_none', 'title_none', 'avatar_boy']);
+      const protectedIds = new Set(['skin_classic', 'theme_emerald', 'frame_none', 'entrance_none', 'title_none', 'avatar_boy', 'avatar_admin_sovereign']);
       if (protectedIds.has(itemId)) {
         safeSend(ws, { type: 'error', message: 'Core default item cannot be deleted.' });
         return true;

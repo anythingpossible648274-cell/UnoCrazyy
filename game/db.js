@@ -10,6 +10,7 @@ const {
   DEFAULT_REWARDS,
   DEFAULT_MISSIONS,
   XP_RULES,
+  sortStoreItems,
   computeLevelFromTotalXp
 } = require('./progression');
 
@@ -290,7 +291,47 @@ class GameDB {
       'title_skill_issue',
       'title_innocent_face',
       'title_trust_issues',
-      'title_terimeekii'
+      'title_terimeekii',
+      // 12 New Avatars + Admin Exclusive Animated Avatar
+      'avatar_cyber_fox',
+      'avatar_chill_panda',
+      'avatar_shadow_ninja',
+      'avatar_galaxy_alien',
+      'avatar_royal_lion',
+      'avatar_street_wolf',
+      'avatar_joker_clown',
+      'avatar_pirate_captain',
+      'avatar_mecha_bot',
+      'avatar_frost_dragon',
+      'avatar_golden_phoenix',
+      'avatar_ghostly_kid',
+      'avatar_admin_sovereign',
+      // 12 New Frames
+      'frame_neon_magenta',
+      'frame_electric_violet',
+      'frame_sakura_breeze',
+      'frame_toxic_lime',
+      'frame_solar_flare',
+      'frame_midnight_eclipse',
+      'frame_rainbow_chroma',
+      'frame_lightning_surge',
+      'frame_rose_gold',
+      'frame_blood_moon',
+      'frame_starlight_halo',
+      'frame_diamond_prism',
+      // 12 New Lobby / Table Themes
+      'theme_sunset_palms',
+      'theme_cyberpunk_grid',
+      'theme_sakura_garden',
+      'theme_golden_palace',
+      'theme_arctic_glacier',
+      'theme_obsidian_vault',
+      'theme_toxic_lab',
+      'theme_ocean_abyss',
+      'theme_lava_crater',
+      'theme_aurora_borealis',
+      'theme_vintage_wood',
+      'theme_nebula_galaxy'
     ];
     let seededNew = false;
     for (const seedId of ONE_TIME_SEED_IDS) {
@@ -311,6 +352,9 @@ class GameDB {
       const seedPass = process.env.ADMIN_SEED_PASS || '12345';
       const user = this.buildNewUser('NaahNotMeDude', seedPass, 'admin');
       user.coins = 5000;
+      if (!user.inventory.includes('avatar_admin_sovereign')) {
+        user.inventory.push('avatar_admin_sovereign');
+      }
       this.data.users[user.id] = user;
       this.data.usernameIndex[adminKey] = user.id;
       this.logTransaction(user, 5000, 'seed', 'Initial admin grant', 'system');
@@ -319,6 +363,12 @@ class GameDB {
       const adminUser = this.data.users[adminId];
       adminUser.role = 'admin';
       adminUser.status = 'active';
+      let cleaned = false;
+      if (!Array.isArray(adminUser.inventory)) adminUser.inventory = [];
+      if (!adminUser.inventory.includes('avatar_admin_sovereign')) {
+        adminUser.inventory.push('avatar_admin_sovereign');
+        cleaned = true;
+      }
       // Clean up legacy unearned seeded items if never purchased and below unlock level
       const legacySeeded = ['frame_gold_lv20', 'skin_royal_gold', 'theme_midnight', 'title_legend_lv50'];
       const adminLevel = computeLevelFromTotalXp(adminUser.totalXp).level;
@@ -327,7 +377,6 @@ class GameDB {
           .filter((t) => t.userId === adminUser.id && t.reason === 'store_buy')
           .map((t) => String(t.note || '').toLowerCase())
       );
-      let cleaned = false;
       for (const itemId of legacySeeded) {
         if (!adminUser.inventory.includes(itemId)) continue;
         const item = this.data.storeItems.find((i) => i.id === itemId);
@@ -685,12 +734,20 @@ class GameDB {
   // ==================== STORE, INVENTORY & EQUIP ====================
 
   getStoreCatalog() {
-    return (this.data.storeItems || []).filter((i) => i.active !== false);
+    return sortStoreItems((this.data.storeItems || []).filter((i) => i.active !== false));
   }
 
   buyItem(user, itemId) {
     const item = this.data.storeItems.find((i) => i.id === itemId && i.active !== false);
     if (!item) return { error: 'Item not found.' };
+    if (item.adminOnly) {
+      if (user.role !== 'admin') return { error: 'Admin required for this exclusive item.' };
+      if (!user.inventory.includes(item.id)) {
+        user.inventory.push(item.id);
+        this.scheduleSave();
+      }
+      return { ok: true, item, unlockedFree: true };
+    }
     if (user.inventory.includes(item.id)) return { error: 'You already own this item.' };
     const lvl = computeLevelFromTotalXp(user.totalXp).level;
     if (item.unlockLevel && lvl >= item.unlockLevel) {
@@ -721,9 +778,15 @@ class GameDB {
   equipItem(user, itemId) {
     const item = this.data.storeItems.find((i) => i.id === itemId && i.active !== false);
     if (!item) return { error: 'Item not found.' };
+    if (item.adminOnly) {
+      if (user.role !== 'admin') {
+        return { error: 'Admin required to equip this exclusive item.' };
+      }
+      if (!user.inventory.includes(item.id)) user.inventory.push(item.id);
+    }
     const isFree = Boolean(item.free);
     const owns = user.inventory.includes(item.id);
-    if (!owns && !isFree) {
+    if (!owns && !isFree && !(item.adminOnly && user.role === 'admin')) {
       return { error: item.unlockLevel ? `Reach Level ${item.unlockLevel} or purchase this item first.` : 'Purchase this item first.' };
     }
     const slotMap = {
@@ -1109,7 +1172,7 @@ class GameDB {
       redeemCodes: Object.values(this.data.redeemCodes),
       rewards: this.data.rewards,
       missions: this.data.missions,
-      storeItems: this.data.storeItems,
+      storeItems: sortStoreItems(this.data.storeItems),
       events: this.data.events,
       announcements: this.data.announcements.slice(0, 15),
       reports: this.data.reports.slice(0, 50),

@@ -103,22 +103,59 @@ const DEFAULT_STORE_ITEMS = [
   { id: 'avatar_woman', name: 'Woman', category: 'avatar', price: 0, free: true, avatarKey: 'woman', desc: 'Free starter cartoon avatar.' },
   { id: 'avatar_cat', name: 'Cool Cat', category: 'avatar', price: 0, free: true, avatarKey: 'cat', desc: 'Free starter cartoon avatar.' },
   { id: 'avatar_rookie_star', name: 'Rookie Star', category: 'avatar', price: 350, unlockLevel: 5, avatarKey: 'star', desc: 'Unlocked free at Level 5!' },
+  { id: 'avatar_chill_panda', name: 'Chill Panda', category: 'avatar', price: 400, avatarKey: 'panda', desc: 'Cute panda rocking dark shades.' },
+  { id: 'avatar_cyber_fox', name: 'Cyber Fox', category: 'avatar', price: 450, avatarKey: 'fox', desc: 'Neon glowing fox mask.' },
+  { id: 'avatar_ghostly_kid', name: 'Ghostly Kid', category: 'avatar', price: 500, avatarKey: 'ghost', desc: 'Cute floating spooky ghost.' },
+  { id: 'avatar_galaxy_alien', name: 'Galaxy Alien', category: 'avatar', price: 550, avatarKey: 'alien', desc: 'Retro cosmic visitor.' },
+  { id: 'avatar_pirate_captain', name: 'Pirate Captain', category: 'avatar', price: 650, avatarKey: 'pirate', desc: 'Eyepatch and bold skull bandana.' },
   { id: 'avatar_flame_ace', name: 'Blaze Ace', category: 'avatar', price: 650, avatarKey: 'flame', desc: 'Fiery cartoon badge for bold players.' },
+  { id: 'avatar_shadow_ninja', name: 'Shadow Ninja', category: 'avatar', price: 700, avatarKey: 'ninja', desc: 'Stealthy shinobi with glowing eyes.' },
+  { id: 'avatar_mecha_bot', name: 'Mecha Bot', category: 'avatar', price: 750, avatarKey: 'mecha', desc: 'Glowing cyan cyber robot face.' },
+  { id: 'avatar_street_wolf', name: 'Street Wolf', category: 'avatar', price: 800, avatarKey: 'wolf', desc: 'Fierce wolf badge with attitude.' },
   { id: 'avatar_bolt_pro', name: 'Volt Striker', category: 'avatar', price: 900, avatarKey: 'bolt', desc: 'Electric lightning avatar.' },
+  { id: 'avatar_joker_clown', name: 'Joker Clown', category: 'avatar', price: 950, avatarKey: 'joker', desc: 'Wild mischievous UNO joker.' },
+  { id: 'avatar_royal_lion', name: 'Royal Lion', category: 'avatar', price: 1100, avatarKey: 'lion', desc: 'Crowned golden lion crest.' },
+  { id: 'avatar_frost_dragon', name: 'Frost Dragon', category: 'avatar', price: 1350, avatarKey: 'dragon', desc: 'Icy blue mythic dragon.' },
+  { id: 'avatar_golden_phoenix', name: 'Golden Phoenix', category: 'avatar', price: 1450, avatarKey: 'phoenix', desc: 'Fiery rising legend crest.' },
   { id: 'avatar_diamond_vip', name: 'Diamond Ace', category: 'avatar', price: 1500, avatarKey: 'diamond', desc: 'Luxury faceted diamond crest.' },
+  { id: 'avatar_admin_sovereign', name: 'Frost Sovereign', category: 'avatar', price: 0, adminOnly: true, avatarKey: 'admin_sovereign', desc: 'Animated neon-frost chroma anime avatar. Admin exclusive.' },
 
   // Profile Frames (500 - 2,000 coins)
   { id: 'frame_none', name: 'Clean Ring', category: 'frame', price: 0, free: true, cssClass: '' },
   { id: 'frame_emerald', name: 'Emerald Pulse', category: 'frame', price: 500, cssClass: 'frame-emerald', desc: 'Soft glowing emerald border.' },
+  { id: 'frame_neon_magenta', name: 'Neon Magenta', category: 'frame', price: 600, cssClass: 'frame-neon-magenta', desc: 'Hot pink cyber glowing ring.' },
+  { id: 'frame_sakura_breeze', name: 'Sakura Breeze', category: 'frame', price: 650, cssClass: 'frame-sakura-breeze', desc: 'Soft pink blossom shimmer.' },
+  { id: 'frame_toxic_lime', name: 'Toxic Lime', category: 'frame', price: 700, cssClass: 'frame-toxic-lime', desc: 'Radioactive green neon edge.' },
+  { id: 'frame_electric_violet', name: 'Electric Violet', category: 'frame', price: 750, cssClass: 'frame-electric-violet', desc: 'Pulsing purple plasma border.' },
   { id: 'frame_frost', name: 'Arctic Halo', category: 'frame', price: 900, cssClass: 'frame-frost', desc: 'Crisp icy cyan glow frame.' },
+  { id: 'frame_midnight_eclipse', name: 'Midnight Eclipse', category: 'frame', price: 1000, cssClass: 'frame-midnight-eclipse', desc: 'Dark obsidian rim with silver glow.' },
+  { id: 'frame_solar_flare', name: 'Solar Flare', category: 'frame', price: 1100, cssClass: 'frame-solar-flare', desc: 'Rotating warm amber-orange aura.' },
+  { id: 'frame_rose_gold', name: 'Rose Gold Luxe', category: 'frame', price: 1250, cssClass: 'frame-rose-gold', desc: 'Champagne metallic pink-gold ring.' },
   { id: 'frame_crimson', name: 'Inferno Rim', category: 'frame', price: 1350, cssClass: 'frame-crimson', desc: 'Animated fiery red-orange aura.' },
+  { id: 'frame_lightning_surge', name: 'Lightning Surge', category: 'frame', price: 1450, cssClass: 'frame-lightning-surge', desc: 'Crackling cyan-white arc border.' },
+  { id: 'frame_blood_moon', name: 'Blood Moon', category: 'frame', price: 1500, cssClass: 'frame-blood-moon', desc: 'Deep crimson pulsing shadow rim.' },
+  { id: 'frame_starlight_halo', name: 'Starlight Halo', category: 'frame', price: 1650, cssClass: 'frame-starlight-halo', desc: 'Sparkling starlight halo glow.' },
+  { id: 'frame_rainbow_chroma', name: 'Rainbow Chroma', category: 'frame', price: 1800, cssClass: 'frame-rainbow-chroma', desc: 'Smooth animated RGB wave ring.' },
+  { id: 'frame_diamond_prism', name: 'Diamond Prism', category: 'frame', price: 2000, cssClass: 'frame-diamond-prism', desc: 'Faceted shimmering crystal border.' },
   { id: 'frame_gold_lv20', name: 'Gold Champion Frame', category: 'frame', price: 2000, unlockLevel: 20, cssClass: 'frame-gold', desc: 'Gleaming gold frame (Free at Lv 20).' },
 
   // Lobby Themes (1,000 - 3,000 coins)
   { id: 'theme_emerald', name: 'Emerald Lounge', category: 'lobby_theme', price: 0, free: true, cssClass: '', desc: 'Default classic emerald felt table.' },
+  { id: 'theme_sunset_palms', name: 'Sunset Palms', category: 'lobby_theme', price: 1100, cssClass: 'theme-sunset-palms', desc: 'Warm coral-orange dusk felt.' },
   { id: 'theme_midnight', name: 'Midnight Sapphire', category: 'lobby_theme', price: 1200, cssClass: 'theme-midnight', desc: 'Deep royal blue night table.' },
+  { id: 'theme_vintage_wood', name: 'Vintage Wood', category: 'lobby_theme', price: 1200, cssClass: 'theme-vintage-wood', desc: 'Classic warm mahogany pub table.' },
+  { id: 'theme_ocean_abyss', name: 'Ocean Abyss', category: 'lobby_theme', price: 1350, cssClass: 'theme-ocean-abyss', desc: 'Deep marine blue with ripples.' },
+  { id: 'theme_arctic_glacier', name: 'Arctic Glacier', category: 'lobby_theme', price: 1400, cssClass: 'theme-arctic-glacier', desc: 'Crisp frosted teal-ice surface.' },
+  { id: 'theme_sakura_garden', name: 'Sakura Garden', category: 'lobby_theme', price: 1500, cssClass: 'theme-sakura-garden', desc: 'Deep plum with soft pink petals.' },
+  { id: 'theme_obsidian_vault', name: 'Obsidian Vault', category: 'lobby_theme', price: 1650, cssClass: 'theme-obsidian-vault', desc: 'Sleek matte charcoal & silver sheen.' },
+  { id: 'theme_toxic_lab', name: 'Toxic Acid Lab', category: 'lobby_theme', price: 1750, cssClass: 'theme-toxic-lab', desc: 'Dark slate with glowing lime accents.' },
+  { id: 'theme_cyberpunk_grid', name: 'Cyberpunk Grid', category: 'lobby_theme', price: 1800, cssClass: 'theme-cyberpunk-grid', desc: 'Dark black with glowing cyan/pink grid.' },
   { id: 'theme_ruby', name: 'Ruby Casino', category: 'lobby_theme', price: 1900, cssClass: 'theme-ruby', desc: 'Warm crimson velvet lounge.' },
+  { id: 'theme_lava_crater', name: 'Lava Crater', category: 'lobby_theme', price: 2200, cssClass: 'theme-lava-crater', desc: 'Volcanic stone with glowing embers.' },
+  { id: 'theme_golden_palace', name: 'Golden Palace', category: 'lobby_theme', price: 2400, cssClass: 'theme-golden-palace', desc: 'Rich espresso with brushed gold trim.' },
+  { id: 'theme_aurora_borealis', name: 'Aurora Borealis', category: 'lobby_theme', price: 2600, cssClass: 'theme-aurora-borealis', desc: 'Night green-teal-violet sky felt.' },
   { id: 'theme_cosmic', name: 'Cosmic Velvet', category: 'lobby_theme', price: 2800, cssClass: 'theme-cosmic', desc: 'Rich violet starlit table.' },
+  { id: 'theme_nebula_galaxy', name: 'Nebula Galaxy', category: 'lobby_theme', price: 2900, cssClass: 'theme-nebula-galaxy', desc: 'Swirling purple-blue starfield.' },
 
   // Animated Entrance Effects
   { id: 'entrance_none', name: 'Standard Entry', category: 'entrance_fx', price: 0, free: true, desc: 'Normal seat arrival.' },
@@ -136,6 +173,27 @@ const DEFAULT_STORE_ITEMS = [
   { id: 'title_terimeekii', name: 'TeriMeeKii', category: 'title', price: 800, titleText: 'TERIMEEKII', desc: 'Signature meme title.' },
   { id: 'title_legend_lv50', name: 'LEGEND', category: 'title', price: 0, unlockLevel: 50, titleText: 'LEGEND', desc: 'Exclusive prestige title (Unlocked at Lv 50).' }
 ];
+
+function getStoreSortGroup(item) {
+  if (item && item.adminOnly) return 2;
+  if (item && item.unlockLevel > 0) return 1;
+  return 0;
+}
+
+function sortStoreItems(items = []) {
+  return [...items].sort((a, b) => {
+    const ga = getStoreSortGroup(a);
+    const gb = getStoreSortGroup(b);
+    if (ga !== gb) return ga - gb;
+    if (ga === 1) {
+      const lvDiff = (Number(a.unlockLevel) || 0) - (Number(b.unlockLevel) || 0);
+      if (lvDiff !== 0) return lvDiff;
+    }
+    const priceDiff = (Number(a.price) || 0) - (Number(b.price) || 0);
+    if (priceDiff !== 0) return priceDiff;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+}
 
 const DEFAULT_REWARDS = [
   { id: 'daily_login', type: 'daily', title: 'Daily Login Bonus', desc: 'Log in once every day to claim free coins & XP.', coins: 50, xp: 20, active: true },
@@ -170,6 +228,7 @@ module.exports = {
   DEFAULT_REWARDS,
   DEFAULT_MISSIONS,
   XP_RULES,
+  sortStoreItems,
   xpRequiredForLevel,
   computeLevelFromTotalXp,
   getRankForLevel

@@ -255,9 +255,17 @@
     }
     if (item.category === 'lobby_theme' || item.category === 'lobbyTheme') {
       const cls = esc(item.cssClass || 'theme-emerald');
+      let deco = '';
+      if (item.id === 'theme_cosmic' || item.id === 'theme_nebula_galaxy' || item.id === 'theme_aurora_borealis') {
+        deco = '<i class="spt-star s1"></i><i class="spt-star s2"></i><i class="spt-star s3"></i>';
+      } else if (item.id === 'theme_sakura_garden') {
+        deco = '<i class="spt-petal p1"></i><i class="spt-petal p2"></i>';
+      } else if (item.id === 'theme_lava_crater') {
+        deco = '<i class="spt-ember e1"></i><i class="spt-ember e2"></i><i class="spt-ember e3"></i>';
+      }
       return `<div class="store-prev-table ${cls}">
         <span class="spt-felt"><span class="spt-deck"></span><span class="spt-discard"></span></span>
-        ${item.id === 'theme_cosmic' ? '<i class="spt-star s1"></i><i class="spt-star s2"></i><i class="spt-star s3"></i>' : ''}
+        ${deco}
       </div>`;
     }
     if (item.category === 'emote') {
@@ -278,26 +286,66 @@
     return `<div class="store-prev-fx">★</div>`;
   }
 
+  function storeSortGroup(item) {
+    if (item && item.adminOnly) return 2;
+    if (item && item.unlockLevel > 0) return 1;
+    return 0;
+  }
+
+  function sortStoreItems(list) {
+    return [...(list || [])].sort((a, b) => {
+      const ga = storeSortGroup(a);
+      const gb = storeSortGroup(b);
+      if (ga !== gb) return ga - gb;
+      if (ga === 1) {
+        const lvDiff = (Number(a.unlockLevel) || 0) - (Number(b.unlockLevel) || 0);
+        if (lvDiff !== 0) return lvDiff;
+      }
+      const priceDiff = (Number(a.price) || 0) - (Number(b.price) || 0);
+      if (priceDiff !== 0) return priceDiff;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }
+
   function renderStore() {
     const grid = $('store-items-grid');
     if (!grid) return;
     const p = state.profile;
+    const isAdmin = Boolean(p && p.role === 'admin');
     const owned = new Set((p && p.inventory) || []);
     const equipped = (p && p.equipped) || {};
-    const items = (state.store.items || []).filter((i) => {
+    const items = sortStoreItems((state.store.items || []).filter((i) => {
       if (state.storeCat !== 'all' && i.category !== state.storeCat) return false;
-      return i.enabled !== false;
-    });
+      return i.enabled !== false && i.active !== false;
+    }));
     if (!items.length) {
       grid.innerHTML = `<div class="hub-empty">No items in this category yet.</div>`;
       return;
     }
-    grid.innerHTML = items.map((item) => {
-      const isOwned = owned.has(item.id) || Boolean(item.free);
+    const groupsPresent = new Set(items.map(storeSortGroup));
+    const showHeaders = groupsPresent.size > 1;
+    let lastGroup = -1;
+    const htmlParts = [];
+    for (const item of items) {
+      const grp = storeSortGroup(item);
+      if (showHeaders && grp !== lastGroup) {
+        lastGroup = grp;
+        if (grp === 0) {
+          htmlParts.push(`<div class="store-section-header">🛍 Shop Items (Low → High)</div>`);
+        } else if (grp === 1) {
+          htmlParts.push(`<div class="store-section-header is-level">⭐ Level Unlock Rewards</div>`);
+        } else {
+          htmlParts.push(`<div class="store-section-header is-admin">👑 Admin Exclusive</div>`);
+        }
+      }
+      const isAdminItem = Boolean(item.adminOnly);
+      const isOwned = isAdminItem ? isAdmin : (owned.has(item.id) || Boolean(item.free));
       const isEquipped = equipped[equippedKeyForCategory(item.category)] === item.id;
-      const levelLock = item.unlockLevel && (!p || p.level < item.unlockLevel) && !isOwned;
+      const levelLock = !isAdminItem && item.unlockLevel && (!p || p.level < item.unlockLevel) && !isOwned;
       let actionHtml = '';
-      if (!p) {
+      if (isAdminItem && !isAdmin) {
+        actionHtml = `<span class="hub-pill is-admin-lock">🔒 Admin Required</span>`;
+      } else if (!p) {
         actionHtml = `<button type="button" class="btn btn-secondary btn-sm" data-buy-need-auth="1">${item.price ? `¢ ${item.price}` : 'Free'}</button>`;
       } else if (isEquipped) {
         actionHtml = `<span class="hub-pill is-equipped">Equipped</span>`;
@@ -308,15 +356,16 @@
       } else {
         actionHtml = `<button type="button" class="btn btn-primary btn-sm" data-buy-id="${esc(item.id)}">Buy · ¢${item.price}</button>`;
       }
-      return `<div class="store-card ${isOwned ? '' : 'is-unowned'}">
+      htmlParts.push(`<div class="store-card ${isOwned ? '' : 'is-unowned'} ${isAdminItem ? 'is-admin-exclusive' : ''}">
         <div class="store-preview">${previewMarkup(item)}</div>
         <div class="store-info">
           <div class="store-name">${esc(item.name)}</div>
           <div class="store-desc">${esc(item.desc || '')}</div>
           <div class="store-actions">${actionHtml}</div>
         </div>
-      </div>`;
-    }).join('');
+      </div>`);
+    }
+    grid.innerHTML = htmlParts.join('');
   }
 
   function renderInventory() {
@@ -324,11 +373,12 @@
     if (!grid || !state.profile) return;
     const owned = new Set(state.profile.inventory || []);
     const equipped = state.profile.equipped || {};
-    const items = (state.store.items || []).filter((i) => {
-      if (!owned.has(i.id)) return false;
+    const items = sortStoreItems((state.store.items || []).filter((i) => {
+      if (i.adminOnly && state.profile.role !== 'admin') return false;
+      if (!owned.has(i.id) && !(i.adminOnly && state.profile.role === 'admin')) return false;
       if (state.invCat !== 'all' && i.category !== state.invCat) return false;
       return true;
-    });
+    }));
     if (!items.length) {
       grid.innerHTML = `<div class="hub-empty">Nothing owned in this category yet. Visit CRAZYY STORE!</div>`;
       return;
@@ -597,7 +647,7 @@
       const cos = r.cosmetics || {};
       const metric = r.metricLabel || `${Number(r.value || 0).toLocaleString()} ${state.lbLabel || ''}`.trim();
       const rankTxt = r.rankName || (r.rank && r.rank.name) || r.rank || 'Rookie';
-      const avatarKey = cos.avatarKey || r.avatarKey || 'boy';
+      const avatarKey = cos.avatar || cos.avatarKey || r.avatarKey || 'boy';
       return `<div class="lb-row ${i < 3 ? `is-top-${i + 1}` : ''}">
         <span class="lb-rank">#${i + 1}</span>
         <span class="acct-avatar-wrap sm ${esc(cos.frameClass || r.frameClass || '')}">${window.UnoCards ? window.UnoCards.renderAvatarSVG(avatarKey) : ''}</span>
@@ -689,7 +739,7 @@
             </div>
           </div>`).join('') || '<div class="hub-empty">No redeem codes yet.</div>'}</div>`;
     } else if (tab === 'store') {
-      const protectedIds = new Set(['skin_classic', 'theme_emerald', 'frame_none', 'entrance_none', 'title_none', 'avatar_boy']);
+      const protectedIds = new Set(['skin_classic', 'theme_emerald', 'frame_none', 'entrance_none', 'title_none', 'avatar_boy', 'avatar_admin_sovereign']);
       body.innerHTML = `
         <form id="form-adm-store" class="adm-form">
           <input id="adm-st-name" class="text-input" placeholder="Item name" required />
