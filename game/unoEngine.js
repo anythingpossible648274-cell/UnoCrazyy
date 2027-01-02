@@ -462,8 +462,15 @@ class UnoRoom {
     }
 
     const appearance = this.pickSeatAppearance();
-    const validAvatars = ['spade', 'crown', 'diamond', 'star', 'flame', 'moon', 'bolt', 'heart', 'boy', 'girl', 'man', 'woman', 'cat'];
-    const avatar = preferredAvatar && validAvatars.includes(preferredAvatar) ? preferredAvatar : appearance.avatar;
+    const validAvatars = new Set([
+      'spade', 'crown', 'diamond', 'star', 'flame', 'moon', 'bolt', 'heart',
+      'boy', 'girl', 'man', 'woman', 'cat',
+      'fox', 'panda', 'ninja', 'alien', 'lion', 'wolf', 'joker', 'pirate', 'mecha', 'dragon', 'phoenix', 'ghost',
+      'admin_sovereign'
+    ]);
+    const rawAvatar = typeof preferredAvatar === 'string' ? preferredAvatar.trim() : '';
+    const isSafeAvatarKey = rawAvatar && (validAvatars.has(rawAvatar) || /^[a-z0-9_]{1,28}$/.test(rawAvatar));
+    const avatar = isSafeAvatarKey ? rawAvatar : appearance.avatar;
 
     const counts = this.getTeamCounts();
     const initialTeam = this.isTeamMode() ? (counts.A <= counts.B ? 'A' : 'B') : null;

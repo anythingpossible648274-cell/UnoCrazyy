@@ -1062,7 +1062,7 @@
         const teamCls = isTeam && p.team ? `is-team-${p.team.toLowerCase()}` : '';
         items.push(`<div class="lobby-seat ${isYou ? 'is-you' : ''} ${vip ? 'is-vip' : ''} ${teamCls}" style="--seat-color:${p.accent}">
           ${canRemove ? `<button type="button" class="lobby-seat-kick" data-kick="${p.id}" title="Remove player" aria-label="Remove ${escapeHtml(p.name)}">×</button>` : ''}
-          <div class="lobby-seat-avatar ${escapeHtml(frameCls)}">${window.UnoCards.renderAvatarSVG(p.avatar)}</div>
+          <div class="lobby-seat-avatar ${escapeHtml(frameCls)}">${window.UnoCards.renderAvatarSVG((p.cosmetics && p.cosmetics.avatar) || p.avatar)}</div>
           <span class="lobby-seat-name ${vip ? 'is-vip-name' : ''}">${renderPlayerNameHTML(p.name)}${isYou ? `<span class="seat-you-suffix">${vip ? 'You' : ' (You)'}</span>` : ''}</span>
           ${titleTxt ? `<span class="acct-title-tag">${escapeHtml(titleTxt)}</span>` : ''}
           ${
@@ -1272,7 +1272,7 @@
                 <circle class="tr-bg" cx="30" cy="30" r="27"/>
                 <circle class="tr-fg" data-timer-for="${p.id}" cx="30" cy="30" r="27"/>
               </svg>
-              <div class="seat-avatar ${escapeHtml((p.cosmetics && p.cosmetics.frameClass) || '')}">${window.UnoCards.renderAvatarSVG(p.avatar)}</div>
+              <div class="seat-avatar ${escapeHtml((p.cosmetics && p.cosmetics.frameClass) || '')}">${window.UnoCards.renderAvatarSVG((p.cosmetics && p.cosmetics.avatar) || p.avatar)}</div>
             </div>
             <div class="opp-info">
               <div class="opp-name-row">
@@ -1399,7 +1399,7 @@
       $('self-avatar-wrap').style.setProperty('--seat-color', you.accent);
       const selfFrame = (you.cosmetics && you.cosmetics.frameClass) || '';
       $('self-avatar').className = `seat-avatar ${selfFrame}`;
-      $('self-avatar').innerHTML = window.UnoCards.renderAvatarSVG(you.avatar);
+      $('self-avatar').innerHTML = window.UnoCards.renderAvatarSVG((you.cosmetics && you.cosmetics.avatar) || you.avatar);
       $('self-name').classList.toggle('is-vip-name', vip);
       $('self-name').innerHTML = renderPlayerNameHTML(you.name);
       $('self-badge').classList.toggle('is-vip', vip);
@@ -1509,7 +1509,9 @@
     if (you) {
       const vip = isVipName(you.name);
       $('self-avatar-wrap').style.setProperty('--seat-color', you.accent);
-      $('self-avatar').innerHTML = window.UnoCards.renderAvatarSVG(you.avatar);
+      const selfFrame = (you.cosmetics && you.cosmetics.frameClass) || '';
+      $('self-avatar').className = `seat-avatar ${selfFrame}`;
+      $('self-avatar').innerHTML = window.UnoCards.renderAvatarSVG((you.cosmetics && you.cosmetics.avatar) || you.avatar);
       $('self-name').classList.toggle('is-vip-name', vip);
       $('self-name').innerHTML = renderPlayerNameHTML(you.name);
       $('self-badge').classList.toggle('is-vip', vip);
@@ -1867,7 +1869,7 @@
       .map(
         (p) => `
       <button type="button" class="swap-target-btn ${isVipName(p.name) ? 'is-vip' : ''}" data-swap-id="${p.id}" style="--seat-color:${p.accent}">
-        <span class="swap-target-avatar">${window.UnoCards.renderAvatarSVG(p.avatar)}</span>
+        <span class="swap-target-avatar">${window.UnoCards.renderAvatarSVG((p.cosmetics && p.cosmetics.avatar) || p.avatar)}</span>
         <span class="swap-target-meta">
           <span class="swap-target-name">${renderPlayerNameHTML(p.name)}</span>
           <span class="swap-target-count">${p.cardCount} card${p.cardCount === 1 ? '' : 's'}${p.team ? (p.isTeammate ? ` · ALLY (${p.team})` : ` · TEAM ${p.team}`) : ''}</span>

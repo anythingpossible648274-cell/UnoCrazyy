@@ -50,7 +50,7 @@ function buildGuestProfile(username, db) {
   return profile;
 }
 
-function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUserIds, sendToUser, broadcastGlobal, broadcastFriendsForUser, pushAccountUpdate, syncUserCosmeticsInRooms }) {
+function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUserIds, sendToUser, broadcastGlobal, broadcastFriendsForUser, pushAccountUpdate, syncUserCosmeticsInRooms, broadcastRoomState }) {
   const getAuthUser = () => (meta.userId ? db.data.users[meta.userId] : null);
   const requireAuth = () => {
     const u = getAuthUser();
@@ -308,6 +308,7 @@ function handleAccountMessage({ msg, ws, meta, db, rooms, safeSend, getOnlineUse
           if (p) {
             p.avatar = db.getAvatarKeyForUser(gp);
             p.cosmetics = gp.cosmetics;
+            if (typeof broadcastRoomState === 'function') broadcastRoomState(room);
           }
         }
         safeSend(ws, { type: 'toast', text: `Equipped ${item.name}!` });

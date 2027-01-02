@@ -6257,3 +6257,20 @@ button, .uno-card, .deck-anchor {
   font-weight: 800;
   letter-spacing: 0.04em;
 }
+
+/* Full-bleed crisp sizing for cartoon portrait avatars inside lobby & gameplay seats */
+.lobby-seat-avatar svg[viewBox="0 0 48 48"],
+.seat-avatar svg[viewBox="0 0 48 48"],
+.swap-target-avatar svg[viewBox="0 0 48 48"] {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 50%;
+  display: block;
+}
+.lobby-seat-avatar .avatar-admin-sovereign,
+.seat-avatar .avatar-admin-sovereign,
+.swap-target-avatar .avatar-admin-sovereign {
+  width: 100%;
+  height: 100%;
+}
+

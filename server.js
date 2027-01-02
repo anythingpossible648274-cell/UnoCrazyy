@@ -460,7 +460,8 @@ wss.on('connection', (ws) => {
         broadcastGlobal,
         broadcastFriendsForUser,
         pushAccountUpdate,
-        syncUserCosmeticsInRooms
+        syncUserCosmeticsInRooms,
+        broadcastRoomState
       });
       if (handledAccount) return;
 
